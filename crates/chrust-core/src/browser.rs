@@ -56,7 +56,10 @@ impl Browser {
         for w in warnings {
             tracing::warn!("chrust.toml [keys]: {}", w.0);
         }
-        let policy = LifecyclePolicy::from_minutes(config.memory.discard_background_after_mins);
+        let policy = LifecyclePolicy::from_minutes(
+            config.memory.pause_background_after_mins,
+            config.memory.discard_background_after_mins,
+        );
         Self {
             engine,
             parent: None,
@@ -152,7 +155,10 @@ impl Browser {
             tracing::warn!("chrust.toml [keys]: {}", w.0);
         }
         self.keymap = keymap;
-        self.policy = LifecyclePolicy::from_minutes(config.memory.discard_background_after_mins);
+        self.policy = LifecyclePolicy::from_minutes(
+            config.memory.pause_background_after_mins,
+            config.memory.discard_background_after_mins,
+        );
         self.config = config;
         if self.parent.is_some() {
             self.engine.set_shortcuts(self.keymap.engine_shortcuts());
@@ -381,9 +387,22 @@ impl Browser {
                 };
             }
             Command::UnloadBackgroundTabs => {
+                // Pause each tab first: the engine refuses for tabs playing
+                // sound or video, so those keep playing.
                 for index in 0..self.tabs.len() {
-                    if index != self.active && !self.tabs[index].pinned {
-                        self.unload(index);
+                    let tab = &mut self.tabs[index];
+                    if index == self.active || tab.pinned {
+                        continue;
+                    }
+                    match (tab.state, tab.view) {
+                        (LifecycleState::Frozen, _) => self.unload(index),
+                        (LifecycleState::Background, Some(view)) => {
+                            tab.unload_when_frozen = true;
+                            if !std::mem::replace(&mut tab.freeze_requested, true) {
+                                self.engine.freeze(view);
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -455,6 +474,38 @@ impl Browser {
             EngineEvent::Shortcut { chord, .. } => {
                 return self.handle_key(chord, now).flatten();
             }
+            EngineEvent::FreezeResult { view, frozen } => {
+                let index = self.tabs.iter().position(|t| t.view == Some(view))?;
+                let tab = &mut self.tabs[index];
+                tab.freeze_requested = false;
+                if !frozen {
+                    // Playing sound or video: leave it, and ask again later.
+                    tab.last_active = now;
+                    tab.unload_when_frozen = false;
+                } else if tab.state != LifecycleState::Background {
+                    // Selected again while the engine was pausing it.
+                    self.engine.unfreeze(view);
+                } else {
+                    tab.state = LifecycleState::Frozen;
+                    if tab.unload_when_frozen {
+                        self.unload(index);
+                    }
+                }
+            }
+            EngineEvent::Crashed { view } => {
+                let index = self.tabs.iter().position(|t| t.view == Some(view))?;
+                if index == self.active {
+                    let tab = &mut self.tabs[index];
+                    tab.is_loading = false;
+                    tab.error = Some(
+                        "This page stopped working: its process crashed or ran out of memory. Reload to try again."
+                            .into(),
+                    );
+                } else {
+                    // Reloads when selected, like an unloaded tab.
+                    self.unload(index);
+                }
+            }
             EngineEvent::ViewClosed { view } => {
                 // The page closed itself (window.close()). Views the shell
                 // closed are already gone from the tab list.
@@ -470,8 +521,17 @@ impl Browser {
     /// Applies the tab lifecycle policy. Call about once a minute.
     pub fn tick(&mut self, now: Instant) {
         for index in 0..self.tabs.len() {
-            if index != self.active && self.policy.should_discard(&self.tabs[index], now) {
+            if index == self.active {
+                continue;
+            }
+            if self.policy.should_discard(&self.tabs[index], now) {
                 self.unload(index);
+            } else if self.policy.should_freeze(&self.tabs[index], now) {
+                let tab = &mut self.tabs[index];
+                if let Some(view) = tab.view {
+                    tab.freeze_requested = true;
+                    self.engine.freeze(view);
+                }
             }
         }
     }
@@ -484,6 +544,8 @@ impl Browser {
             tracing::info!(url = %tab.url, "unloading background tab to save memory");
             tab.state = LifecycleState::Discarded;
             tab.is_loading = false;
+            tab.freeze_requested = false;
+            tab.unload_when_frozen = false;
             self.engine.close_view(view);
         }
     }
@@ -591,9 +653,14 @@ impl Browser {
         self.ensure_view(index);
         let content = self.content;
         let tab = &mut self.tabs[index];
+        let was_frozen = tab.state == LifecycleState::Frozen;
         tab.state = LifecycleState::Active;
         tab.last_active = now;
+        tab.unload_when_frozen = false;
         if let Some(view) = tab.view {
+            if was_frozen {
+                self.engine.unfreeze(view);
+            }
             self.engine.set_bounds(view, content);
             self.engine.set_visible(view, !self.overlay);
         }

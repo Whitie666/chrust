@@ -718,8 +718,12 @@ fn start_engine(
                 remote_debugging_port: (config.engine.remote_debugging_port != 0)
                     .then_some(config.engine.remote_debugging_port),
                 locale: (!config.engine.locale.is_empty()).then(|| config.engine.locale.clone()),
-                renderer_process_limit: (config.memory.max_page_processes != 0)
-                    .then_some(config.memory.max_page_processes),
+                renderer_process_limit: match config.memory.max_page_processes {
+                    0 if config.memory.low_memory_mode => Some(4),
+                    0 => None,
+                    n => Some(n),
+                },
+                low_memory: config.memory.low_memory_mode,
             };
             Ok(Box::new(chrust_engine_cef::CefEngine::start(
                 engine_config,

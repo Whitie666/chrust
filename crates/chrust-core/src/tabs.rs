@@ -27,6 +27,10 @@ pub struct Tab {
     pub state: LifecycleState,
     /// When the user last looked at this tab.
     pub last_active: Instant,
+    /// The engine was asked to pause this tab and hasn't answered yet.
+    pub freeze_requested: bool,
+    /// Unload this tab once the engine has paused it.
+    pub unload_when_frozen: bool,
 }
 
 impl Tab {
@@ -42,6 +46,8 @@ impl Tab {
             pinned: false,
             error: None,
             state: LifecycleState::Discarded,
+            freeze_requested: false,
+            unload_when_frozen: false,
             last_active: now,
         }
     }

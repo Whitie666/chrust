@@ -87,6 +87,31 @@ wrap_client! {
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
             Some(ChrustKeyboardHandler::new(self.shared.clone()))
         }
+
+        fn request_handler(&self) -> Option<RequestHandler> {
+            Some(ChrustRequestHandler::new(self.shared.clone()))
+        }
+    }
+}
+
+wrap_request_handler! {
+    struct ChrustRequestHandler {
+        shared: Arc<Shared>,
+    }
+
+    impl RequestHandler {
+        fn on_render_process_terminated(
+            &self,
+            browser: Option<&mut Browser>,
+            _status: TerminationStatus,
+            error_code: ::std::os::raw::c_int,
+            _error_string: Option<&CefString>,
+        ) {
+            if let Some(view) = self.shared.view_for(browser) {
+                tracing::warn!(?view, error_code, "page process stopped");
+                self.shared.push(EngineEvent::Crashed { view });
+            }
+        }
     }
 }
 

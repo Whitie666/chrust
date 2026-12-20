@@ -73,6 +73,9 @@ pub struct EngineConfig {
     /// engine decide. Lower saves memory, but more tabs share a process, so
     /// one busy page can slow the others down.
     pub renderer_process_limit: Option<u32>,
+    /// Trade some speed for much less memory: smaller caches and a
+    /// size-optimised JavaScript engine.
+    pub low_memory: bool,
 }
 
 impl std::fmt::Debug for EngineConfig {
@@ -119,6 +122,13 @@ pub enum EngineEvent {
     Shortcut { view: ViewId, chord: KeyChord },
     /// A page view was destroyed and its id is no longer valid.
     ViewClosed { view: ViewId },
+    /// The answer to [`Engine::freeze`]: `frozen` is false when the page
+    /// was left running, because it is playing sound or video or the
+    /// engine could not pause it.
+    FreezeResult { view: ViewId, frozen: bool },
+    /// The page's process crashed or was killed; the view shows nothing
+    /// until it reloads.
+    Crashed { view: ViewId },
 }
 
 /// What the shell should do after [`Engine::pump`].
@@ -178,6 +188,16 @@ pub trait Engine {
 
     /// Gives keyboard focus to a view, or takes it away.
     fn set_focus(&mut self, view: ViewId, focused: bool);
+
+    /// Pauses a hidden page: its scripts, timers and network polling stop
+    /// until [`Engine::unfreeze`], but it stays in memory and shows again
+    /// at once. Pages playing sound or video are left running. Answers
+    /// with [`EngineEvent::FreezeResult`].
+    fn freeze(&mut self, view: ViewId);
+
+    /// Resumes a page paused by [`Engine::freeze`]. Harmless on a page
+    /// that is not paused.
+    fn unfreeze(&mut self, view: ViewId);
 
     /// Key chords the shell handles itself, even when a page has focus.
     fn set_shortcuts(&mut self, chords: Vec<KeyChord>);

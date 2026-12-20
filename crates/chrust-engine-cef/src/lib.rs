@@ -9,6 +9,7 @@
 //! call [`run_subprocess`] first thing in `main` and exit with its code when
 //! it returns `Some`.
 
+mod devtools;
 mod handlers;
 mod keys;
 mod native;
@@ -69,6 +70,15 @@ pub(crate) struct SendBrowser(pub Browser);
 // thread.
 unsafe impl Send for SendBrowser {}
 
+/// Keeps a DevTools observer attached; dropping it detaches the observer.
+pub(crate) struct SendRegistration(
+    #[expect(dead_code, reason = "held only to be dropped")] pub Registration,
+);
+
+// SAFETY: a registration is only held and dropped; its reference count is
+// atomic and CEF detaches the observer on whichever thread drops it.
+unsafe impl Send for SendRegistration {}
+
 #[derive(Default)]
 pub(crate) struct Inner {
     pub events: Vec<EngineEvent>,
@@ -83,6 +93,10 @@ pub(crate) struct Inner {
     /// When CEF last asked to be pumped (external pump only).
     pub pump_at: Option<Instant>,
     pub shortcuts: Vec<KeyChord>,
+    pub next_devtools_id: i32,
+    /// DevTools calls awaiting an answer, by message id.
+    pub devtools_pending: HashMap<i32, (ViewId, devtools::Purpose)>,
+    pub devtools_observers: HashMap<ViewId, SendRegistration>,
 }
 
 impl Shared {
@@ -163,6 +177,8 @@ impl Shared {
             if let Some(view) = view {
                 inner.browsers.remove(&view);
                 inner.states.remove(&view);
+                inner.devtools_observers.remove(&view);
+                inner.devtools_pending.retain(|_, (v, _)| *v != view);
             }
             view
         };
@@ -223,6 +239,16 @@ fn switches(config: &EngineConfig) -> Vec<(String, Option<String>)> {
         ("disable-background-networking".to_owned(), None),
         ("disable-component-update".to_owned(), None),
     ];
+    if config.low_memory {
+        // Chromium's own mode for low-RAM devices: smaller caches and
+        // buffers, fewer prefetches.
+        list.push(("enable-low-end-device-mode".to_owned(), None));
+        // V8 favours a smaller heap over peak speed.
+        list.push((
+            "js-flags".to_owned(),
+            Some("--optimize-for-size".to_owned()),
+        ));
+    }
     if let Some(limit) = config.renderer_process_limit {
         list.push((
             "renderer-process-limit".to_owned(),
@@ -457,6 +483,14 @@ impl Engine for CefEngine {
                 native::focus_parent(parent.handle);
             }
         }
+    }
+
+    fn freeze(&mut self, view: ViewId) {
+        devtools::freeze(&self.shared, view);
+    }
+
+    fn unfreeze(&mut self, view: ViewId) {
+        devtools::unfreeze(&self.shared, view);
     }
 
     fn set_shortcuts(&mut self, chords: Vec<KeyChord>) {

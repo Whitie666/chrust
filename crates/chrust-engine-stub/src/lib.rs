@@ -17,6 +17,9 @@ pub struct StubView {
     pub bounds: Rect,
     pub visible: bool,
     pub focused: bool,
+    pub frozen: bool,
+    /// Simulated sound or video; such pages refuse to freeze.
+    pub playing_media: bool,
 }
 
 impl StubView {
@@ -60,6 +63,16 @@ impl StubEngine {
     }
 
     /// Simulates the user pressing a registered shortcut inside a page.
+    pub fn simulate_media(&mut self, view: ViewId, playing: bool) {
+        if let Some(v) = self.views.get_mut(&view) {
+            v.playing_media = playing;
+        }
+    }
+
+    pub fn simulate_crash(&mut self, view: ViewId) {
+        self.events.push(EngineEvent::Crashed { view });
+    }
+
     pub fn simulate_shortcut(&mut self, view: ViewId, chord: KeyChord) {
         if self.shortcuts.contains(&chord) {
             self.events.push(EngineEvent::Shortcut { view, chord });
@@ -127,6 +140,8 @@ impl Engine for StubEngine {
                 bounds,
                 visible: true,
                 focused: false,
+                frozen: false,
+                playing_media: false,
             },
         );
         self.load(id);
@@ -187,6 +202,20 @@ impl Engine for StubEngine {
     fn set_focus(&mut self, view: ViewId, focused: bool) {
         if let Some(v) = self.views.get_mut(&view) {
             v.focused = focused;
+        }
+    }
+
+    fn freeze(&mut self, view: ViewId) {
+        if let Some(v) = self.views.get_mut(&view) {
+            v.frozen = !v.playing_media;
+            let frozen = v.frozen;
+            self.events.push(EngineEvent::FreezeResult { view, frozen });
+        }
+    }
+
+    fn unfreeze(&mut self, view: ViewId) {
+        if let Some(v) = self.views.get_mut(&view) {
+            v.frozen = false;
         }
     }
 

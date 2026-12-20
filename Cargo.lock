@@ -721,6 +721,7 @@ version = "0.1.0"
 dependencies = [
  "cef",
  "chrust-engine",
+ "serde_json",
  "tracing",
  "windows-sys 0.61.2",
  "x11-dl",

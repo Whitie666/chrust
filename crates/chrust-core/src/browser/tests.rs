@@ -49,6 +49,12 @@ impl Engine for Shared {
     fn set_focus(&mut self, v: ViewId, f: bool) {
         self.0.borrow_mut().set_focus(v, f)
     }
+    fn freeze(&mut self, v: ViewId) {
+        self.0.borrow_mut().freeze(v)
+    }
+    fn unfreeze(&mut self, v: ViewId) {
+        self.0.borrow_mut().unfreeze(v)
+    }
     fn set_shortcuts(&mut self, c: Vec<KeyChord>) {
         self.0.borrow_mut().set_shortcuts(c)
     }
@@ -265,7 +271,9 @@ fn old_background_tabs_are_unloaded_and_come_back() {
     assert_eq!(stub.borrow().view_count(), 2);
 
     b.tick(now + Duration::from_secs(29 * 60));
+    b.pump(now);
     assert_eq!(stub.borrow().view_count(), 2);
+    assert_eq!(b.tabs()[0].state, LifecycleState::Frozen, "paused first");
     b.tick(now + Duration::from_secs(31 * 60));
     assert_eq!(stub.borrow().view_count(), 1);
     assert!(b.tabs()[0].view.is_none());
@@ -275,6 +283,80 @@ fn old_background_tabs_are_unloaded_and_come_back() {
     b.pump(now);
     assert_eq!(stub.borrow().view_count(), 2);
     assert_eq!(b.active_tab().unwrap().url, "https://old.com/");
+}
+
+#[test]
+fn idle_background_tabs_pause_and_resume_when_selected() {
+    let (mut b, stub, now) = browser();
+    b.navigate_active("idle.com", now);
+    let idle = view_of(&b, 0);
+    b.execute(Command::NewTab, now);
+    b.pump(now);
+
+    b.tick(now + Duration::from_secs(4 * 60));
+    b.pump(now);
+    assert!(!stub.borrow().view(idle).unwrap().frozen);
+    b.tick(now + Duration::from_secs(6 * 60));
+    b.pump(now);
+    assert!(stub.borrow().view(idle).unwrap().frozen);
+    assert_eq!(b.tabs()[0].state, LifecycleState::Frozen);
+
+    b.activate(0, now + Duration::from_secs(7 * 60));
+    assert!(!stub.borrow().view(idle).unwrap().frozen);
+    assert_eq!(b.tabs()[0].state, LifecycleState::Active);
+}
+
+#[test]
+fn tabs_playing_media_are_never_paused_or_unloaded() {
+    let mut config = Config::default();
+    config.memory.discard_background_after_mins = 10;
+    let (mut b, stub, now) = browser_with(config);
+    b.navigate_active("music.com", now);
+    let music = view_of(&b, 0);
+    stub.borrow_mut().simulate_media(music, true);
+    b.execute(Command::NewTab, now);
+    b.pump(now);
+
+    for mins in [6, 12, 30, 60] {
+        b.tick(now + Duration::from_secs(mins * 60));
+        b.pump(now + Duration::from_secs(mins * 60));
+    }
+    b.execute(Command::UnloadBackgroundTabs, now);
+    b.pump(now);
+    assert!(b.tabs()[0].view.is_some(), "still loaded");
+    assert!(!stub.borrow().view(music).unwrap().frozen);
+}
+
+#[test]
+fn a_crashed_background_tab_reloads_when_selected() {
+    let (mut b, stub, now) = browser();
+    b.navigate_active("crashy.com", now);
+    let crashy = view_of(&b, 0);
+    b.execute(Command::NewTab, now);
+    b.pump(now);
+    stub.borrow_mut().simulate_crash(crashy);
+    b.pump(now);
+    assert!(b.tabs()[0].view.is_none());
+    b.activate(0, now);
+    b.pump(now);
+    assert!(b.tabs()[0].view.is_some());
+    assert_eq!(b.tabs()[0].url, "https://crashy.com/");
+}
+
+#[test]
+fn a_crashed_selected_tab_says_so() {
+    let (mut b, stub, now) = browser();
+    let view = view_of(&b, 0);
+    stub.borrow_mut().simulate_crash(view);
+    b.pump(now);
+    assert!(
+        b.active_tab()
+            .unwrap()
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("stopped working")
+    );
 }
 
 #[test]
@@ -290,6 +372,7 @@ fn unload_command_frees_all_but_selected_and_pinned_tabs() {
     assert_eq!(stub.borrow().view_count(), 3);
 
     b.execute(Command::UnloadBackgroundTabs, now);
+    b.pump(now);
     assert_eq!(stub.borrow().view_count(), 2, "pinned and selected stay");
     assert_eq!(b.tabs().len(), 3);
     assert!(

@@ -58,18 +58,25 @@
 
 ## Tab lifecycle
 
-Phase 1 has three states: Active, Background (loaded, hidden) and Discarded
-(no renderer). With `discard_background_after_mins` set in `chrust.toml`,
-background tabs untouched for that long are unloaded, except pinned and
-loading tabs. Restored sessions load lazily: only the selected tab loads at
-start, which keeps startup fast however many tabs were open.
+Four states: Active (selected), Background (hidden, running), Frozen
+(hidden, paused) and Discarded (no page process; reloads when selected).
 
-The "Unload background tabs" command (palette, Settings, or a click on the
-memory figure in the toolbar) unloads every tab except the selected and
-pinned ones at once.
-
-Frozen (renderer kept, script paused) and the memory budget come in Phase 2,
-once the engine interface has freeze support.
+- **Pause** (`pause_background_after_mins`, default 5): the engine sets the
+  page's web lifecycle state to "frozen" over the in-process DevTools
+  protocol, as Chrome does for background tabs. Scripts, timers and fetches
+  stop; the page stays in memory and shows again instantly. Just before
+  pausing, a script checks for audible media, picture-in-picture or camera
+  and microphone streams; such pages are left running and asked again later.
+- **Unload** (`discard_background_after_mins`, default 30): only paused tabs
+  are unloaded, so the media check protects playing tabs here too.
+- **Unload background tabs** (palette, Settings, or a click on the toolbar
+  memory figure) pauses then unloads every tab except the selected and
+  pinned ones, again skipping tabs that play media.
+- Pinned and loading tabs are never paused or unloaded. Restored sessions
+  load lazily: only the selected tab loads at start.
+- **Crashes**: a background tab whose page process dies is unloaded and
+  reloads when selected; the selected tab shows a message and reloads on
+  Reload.
 
 ## Memory
 
@@ -89,6 +96,11 @@ What Chrust does to keep it down:
 - **Page-process cap**: `[memory] max_page_processes` sets
   `--renderer-process-limit`. Off by default, because tabs that share a
   process slow each other down.
+- **Low memory mode** (`low_memory_mode`, off by default): Chromium's
+  low-end-device mode, V8's `--optimize-for-size`, and at most 4 page
+  processes unless set otherwise.
+- **Breakdown**: Settings > Memory lists memory by process kind (pages,
+  GPU, network, ...), read from each Chromium process's `--type` switch.
 - **Lean shell GPU setup**: the toolbar renders with the low-power GPU, only
   DirectX 12 on Windows (wgpu would otherwise load the Vulkan driver too),
   and one frame in flight.

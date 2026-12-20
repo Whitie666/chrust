@@ -69,9 +69,14 @@ impl Default for Tabs {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Memory {
+    /// Background tabs untouched for this many minutes are paused: scripts
+    /// and timers stop, but the page stays and shows again at once. Tabs
+    /// playing sound or video, pinned tabs and loading tabs keep running.
+    /// 0 turns it off.
+    pub pause_background_after_mins: u32,
     /// Background tabs untouched for this many minutes are unloaded and
     /// reload when selected again. 0 turns it off. Pinned and loading tabs
     /// are never unloaded.
@@ -79,6 +84,19 @@ pub struct Memory {
     /// Most page processes Chromium may run (0 = Chromium decides). Applies
     /// after a restart.
     pub max_page_processes: u32,
+    /// Trade some speed for much less memory. Applies after a restart.
+    pub low_memory_mode: bool,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            pause_background_after_mins: 5,
+            discard_background_after_mins: 30,
+            max_page_processes: 0,
+            low_memory_mode: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -209,12 +227,21 @@ layout = "horizontal"
 vertical_width = 240.0
 
 [memory]
-# Unload background tabs untouched for this many minutes (0 = never).
-# Pinned and loading tabs are never unloaded.
-discard_background_after_mins = 0
+# Pause background tabs untouched for this many minutes (0 = never): their
+# scripts and timers stop, but they show again at once. Tabs playing sound
+# or video, pinned tabs and loading tabs keep running.
+pause_background_after_mins = 5
+# Unload background tabs untouched for this many minutes (0 = never); they
+# reload when selected. Tabs playing sound or video, pinned tabs and loading
+# tabs are never unloaded.
+discard_background_after_mins = 30
 # Most page processes Chromium may run (0 = let Chromium decide). Lower
 # saves memory, but tabs then share processes. Applies after a restart.
 max_page_processes = 0
+# Trade some speed for much less memory: Chromium's low-RAM device mode, a
+# size-optimised JavaScript engine, and at most 4 page processes unless set
+# above. Applies after a restart.
+low_memory_mode = false
 
 [appearance]
 # "system", "dark" or "light".

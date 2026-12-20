@@ -7,7 +7,7 @@ use chrust_core::config::{Config, TabLayout, Theme};
 use chrust_core::{Browser, Command};
 use eframe::egui;
 
-use crate::memory_meter::Usage;
+use crate::memory_meter::{Usage, format_bytes};
 
 /// Search engines offered in the menu: name and URL template.
 const SEARCH_ENGINES: &[(&str, &str)] = &[
@@ -127,7 +127,7 @@ impl SettingsPage {
 
                         section(ui, "Memory", |ui| {
                             ui.horizontal(|ui| {
-                                match usage {
+                                match &usage {
                                     Some(u) if u.processes == 1 => {
                                         ui.label(format!("Chrust is using {}.", u.short()))
                                     }
@@ -142,6 +142,30 @@ impl SettingsPage {
                                     out.unload_tabs = true;
                                 }
                             });
+                            if let Some(u) = usage.as_ref().filter(|u| u.groups.len() > 1) {
+                                egui::Grid::new("memory-breakdown")
+                                    .num_columns(3)
+                                    .spacing([16.0, 2.0])
+                                    .show(ui, |ui| {
+                                        for g in &u.groups {
+                                            ui.weak(g.kind.label());
+                                            ui.weak(format_bytes(g.bytes));
+                                            ui.weak(if g.processes == 1 {
+                                                "1 process".to_owned()
+                                            } else {
+                                                format!("{} processes", g.processes)
+                                            });
+                                            ui.end_row();
+                                        }
+                                    });
+                            }
+                            ui.add_space(4.0);
+                            out.changed |= ui
+                                .checkbox(&mut c.memory.low_memory_mode, "Low memory mode")
+                                .changed();
+                            ui.weak(
+                                "Uses much less memory, at some cost in speed: Chromium's mode for low-RAM devices, a smaller JavaScript engine, and at most 4 page processes unless you set a number below. Applies after a restart.",
+                            );
                             ui.add_space(4.0);
                             let limit = &mut c.memory.max_page_processes;
                             ui.horizontal(|ui| {
@@ -164,6 +188,21 @@ impl SettingsPage {
                                 )
                             });
                             ui.add_space(4.0);
+                            let pause = &mut c.memory.pause_background_after_mins;
+                            ui.horizontal(|ui| {
+                                ui.label("Pause background tabs after");
+                                out.changed |= ui
+                                    .add(egui::DragValue::new(pause).range(0..=1440).suffix(" min"))
+                                    .changed();
+                            });
+                            ui.weak(if *pause == 0 {
+                                "Off: background tabs keep running.".to_owned()
+                            } else {
+                                format!(
+                                    "Tabs you haven't looked at for {pause} minutes stop running scripts and timers, and show again instantly. Tabs playing sound or video and pinned tabs keep running."
+                                )
+                            });
+                            ui.add_space(4.0);
                             let mins = &mut c.memory.discard_background_after_mins;
                             ui.horizontal(|ui| {
                                 ui.label("Unload background tabs after");
@@ -175,7 +214,7 @@ impl SettingsPage {
                                 "Off: background tabs stay loaded.".to_owned()
                             } else {
                                 format!(
-                                    "Tabs you haven't looked at for {mins} minutes are unloaded and reload when you return. Pinned and loading tabs stay."
+                                    "Tabs you haven't looked at for {mins} minutes are unloaded and reload when you return. Tabs playing sound or video, pinned tabs and loading tabs stay."
                                 )
                             });
                         });
