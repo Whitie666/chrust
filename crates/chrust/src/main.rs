@@ -78,6 +78,18 @@ fn parse_args(raw: impl Iterator<Item = String>) -> Result<Option<Args>, String>
     Ok(Some(args))
 }
 
+/// The window and taskbar icon: 128 x 128 RGBA, from assets/icon.
+fn app_icon() -> eframe::egui::IconData {
+    const SIZE: u32 = 128;
+    let rgba = include_bytes!("../../../assets/icon/chrust-128.rgba").to_vec();
+    debug_assert_eq!(rgba.len(), (SIZE * SIZE * 4) as usize);
+    eframe::egui::IconData {
+        rgba,
+        width: SIZE,
+        height: SIZE,
+    }
+}
+
 fn main() -> ExitCode {
     // Chromium re-runs this executable for its renderer, GPU and network
     // processes. Those must branch off before anything else happens.
@@ -127,7 +139,8 @@ fn main() -> ExitCode {
             .with_title("Chrust")
             .with_app_id("chrust")
             .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([480.0, 320.0]),
+            .with_min_inner_size([480.0, 320.0])
+            .with_icon(app_icon()),
         ..Default::default()
     };
     #[cfg(target_os = "linux")]

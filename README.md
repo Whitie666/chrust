@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/chrust-256.png" width="128" alt="Chrust icon"></p>
+
 # Chrust
 
 A fast, customizable browser with its shell written in Rust.

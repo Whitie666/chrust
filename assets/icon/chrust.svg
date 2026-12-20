@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e1f17"/><stop offset="1" stop-color="#0f0a08"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff7a1a" stop-opacity="0.35"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rust" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0" stop-color="#ffc06b"/><stop offset="0.45" stop-color="#f26b1d"/><stop offset="1" stop-color="#9c2f08"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a1b13"/><stop offset="1" stop-color="#120b08"/>
+    </linearGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#ffe7cc"/><stop offset="1" stop-color="#ffb877"/>
+    </linearGradient>
+    <radialGradient id="spark" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6e0"/><stop offset="0.35" stop-color="#ffb347"/><stop offset="1" stop-color="#ff6a00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="470" fill="url(#glow)"/>
+  <path d="M457.6,217.0 L463.1,143.2 A372,372 0 0 1 560.9,143.2 L566.4,217.0 A300,300 0 0 1 641.4,241.4 L641.4,241.4 L689.2,184.9 A372,372 0 0 1 768.4,242.4 L729.4,305.3 A300,300 0 0 1 775.8,369.1 L775.8,369.1 L847.6,351.5 A372,372 0 0 1 877.8,444.6 L809.4,472.5 A300,300 0 0 1 809.4,551.5 L809.4,551.5 L877.8,579.4 A372,372 0 0 1 847.6,672.5 L775.8,654.9 A300,300 0 0 1 729.4,718.7 L729.4,718.7 L768.4,781.6 A372,372 0 0 1 689.2,839.1 L641.4,782.6 A300,300 0 0 1 566.4,807.0 L566.4,807.0 L560.9,880.8 A372,372 0 0 1 463.1,880.8 L457.6,807.0 A300,300 0 0 1 382.6,782.6 L382.6,782.6 L334.8,839.1 A372,372 0 0 1 255.6,781.6 L294.6,718.7 A300,300 0 0 1 248.2,654.9 L248.2,654.9 L176.4,672.5 A372,372 0 0 1 146.2,579.4 L214.6,551.5 A300,300 0 0 1 214.6,472.5 L214.6,472.5 L146.2,444.6 A372,372 0 0 1 176.4,351.5 L248.2,369.1 A300,300 0 0 1 294.6,305.3 L294.6,305.3 L255.6,242.4 A372,372 0 0 1 334.8,184.9 L382.6,241.4 A300,300 0 0 1 457.6,217.0 Z" fill="url(#rust)"/>
+  <circle cx="512" cy="512" r="236" fill="url(#core)"/>
+  <circle cx="512" cy="512" r="236" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="10"/>
+  <path d="M622.0,611.0 A148,148 0 1 1 622.0,413.0" fill="none" stroke="url(#chrome)" stroke-width="74" stroke-linecap="round"/>
+  <g stroke="#ffb066" stroke-linecap="round" fill="none">
+    <path d="M598,512 L760,512" stroke-width="30" stroke-opacity="0.95"/>
+    <path d="M636,452 L736,452" stroke-width="18" stroke-opacity="0.55"/>
+    <path d="M636,572 L736,572" stroke-width="18" stroke-opacity="0.55"/>
+  </g>
+  <circle cx="598" cy="512" r="64" fill="url(#spark)"/>
+  <circle cx="598" cy="512" r="20" fill="#fff8ec"/>
+</svg>
