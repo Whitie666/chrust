@@ -1,0 +1,33 @@
+[package]
+name = "chrust"
+description = "Chrust: a fast, customizable browser with a Rust shell."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+default = ["cef"]
+# The Chromium engine. Building it downloads the CEF binaries (about 200 MB)
+# unless CEF_PATH points at an existing copy; see docs/building.md.
+cef = ["dep:chrust-engine-cef"]
+# Type-check the Chromium engine without downloading CEF (CI, docs).
+cef-dox = ["cef", "chrust-engine-cef/dox"]
+
+[dependencies]
+chrust-core.workspace = true
+chrust-engine.workspace = true
+chrust-engine-cef = { workspace = true, optional = true }
+chrust-engine-stub.workspace = true
+directories.workspace = true
+eframe.workspace = true
+egui.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { workspace = true, features = ["x11"] }
+
+[lints]
+workspace = true

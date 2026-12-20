@@ -1,23 +1,73 @@
 # Chrust
 
-**Chrust** is a web browser written in Rust: a ground-up rework of Chrome aimed at being faster, lighter on memory, deeply customizable, and modern to use.
+A fast, customizable browser with its shell written in Rust.
 
-## Goals
+Chrust keeps Chromium's page engine (Blink, V8, Skia) for full web
+compatibility and replaces everything around it, the tabs, toolbar, settings,
+and the policy for when tabs live, sleep or die, with Rust. The engine sits
+behind one narrow interface, so Servo can be plugged in later.
 
-- **Speed**: fast startup, snappy page loads and smooth scrolling, built on Rust's zero-cost abstractions and fearless concurrency.
-- **Low memory**: lean process model and careful resource use, so many tabs don't mean many gigabytes.
-- **Customizability**: themes, layouts, keybindings and extensions that let you shape the browser to how you work.
-- **Modern feel**: a clean, responsive interface that stays out of your way.
-- **Safety**: memory-safe by default, removing whole classes of security bugs.
+> **Status: Phase 1, early.** The shell, tab model, address bar, command
+> palette, config file and session restore work. The Chromium engine is wired
+> in through CEF and needs its first run on Windows; see
+> [Known gaps](docs/architecture.md#known-gaps-in-phase-1).
 
-## Status
+## Try it
 
-Early planning. Nothing is usable yet.
+Windows (PowerShell), with [Rust](https://rustup.rs) installed:
 
-## Building
+```pwsh
+git clone https://github.com/Whitie666/chrust
+cd chrust
+cargo run --release
+```
 
-Coming soon. Chrust will build with the stable Rust toolchain via `cargo`.
+The first build downloads the Chromium Embedded Framework (about 200 MB) and
+takes a while. See [docs/building.md](docs/building.md) for faster rebuilds,
+Linux, and troubleshooting.
 
-## License
+To try the shell without Chromium (no download, nothing is drawn in pages):
 
-To be decided.
+```sh
+cargo run --no-default-features -- --engine stub
+```
+
+## Using Chrust
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Shift+T | Reopen closed tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+1 … Ctrl+8, Ctrl+9 | Go to tab 1 to 8, last tab |
+| Ctrl+L, Alt+D, F6 | Address bar |
+| Ctrl+K | Command palette: every command, open tab, and the web |
+| Ctrl+Shift+B | Switch between horizontal and vertical tabs |
+| Alt+Left / Alt+Right | Back / forward |
+| F5, Ctrl+R | Reload |
+
+Double-click a tab to pin it. Middle-click closes it.
+
+Every setting lives in `chrust.toml` (on Windows,
+`%APPDATA%\Chrust\config\chrust.toml`). It is created with comments on first
+run, and changes apply as soon as you save, including new key bindings:
+
+```toml
+[tabs]
+layout = "vertical"
+
+[keys]
+"Ctrl+Shift+N" = "new-tab"
+```
+
+## Layout
+
+| Crate | What it is |
+| --- | --- |
+| `crates/chrust` | The executable: window, tab strip, toolbar, palette (egui on wgpu) |
+| `crates/chrust-core` | Engine-independent browser logic: tabs, commands, keymap, omnibox, config, sessions, tab lifecycle |
+| `crates/chrust-engine` | The `Engine` trait every page engine implements |
+| `crates/chrust-engine-cef` | Chromium through CEF; the only crate allowed `unsafe` |
+| `crates/chrust-engine-stub` | A fake engine for tests and for running without Chromium |
+
+Design notes: [docs/architecture.md](docs/architecture.md).

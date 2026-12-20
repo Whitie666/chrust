@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0
+      - run: cargo fmt --all --check
+      - name: Clippy (Chromium engine type-checked without CEF download)
+        run: cargo clippy --workspace --all-targets --features chrust-engine-cef/dox -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --exclude chrust-engine-cef --no-default-features
+
+  windows-build:
+    name: Windows build with Chromium
+    runs-on: windows-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Build
+        run: cargo build --release -p chrust
+      - name: Collect Chrust and the Chromium runtime
+        shell: pwsh
+        run: |
+          $out = "chrust-windows"
+          New-Item -ItemType Directory $out | Out-Null
+          $r = "target/release"
+          Copy-Item "$r/chrust.exe" $out
+          Get-ChildItem "$r/*" -File -Include *.dll,*.pak,*.dat,*.bin,*.json -Name |
+            ForEach-Object { Copy-Item "$r/$_" $out }
+          if (Test-Path "$r/locales") { Copy-Item "$r/locales" $out -Recurse }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrust-windows
+          path: chrust-windows

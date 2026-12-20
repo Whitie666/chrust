@@ -1,0 +1,72 @@
+# Chrust architecture
+
+## One process owns the policy
+
+```text
+┌──────────────────────────── chrust (Rust, browser process) ───────────────────────────┐
+│  egui + wgpu window: tab strip, toolbar, address bar, command palette                 │
+│        │ Commands                                                                      │
+│  chrust-core::Browser: tabs, keymap, omnibox, config, session, lifecycle policy        │
+│        │ Engine trait (chrust-engine)                                                  │
+│  chrust-engine-cef  │  chrust-engine-stub  │  (later) chrust-engine-servo               │
+└────────┼───────────────────────────────────────────────────────────────────────────────┘
+         │ CEF C API
+   Chromium: renderer, GPU, network and utility processes, sandboxed as in Chrome
+```
+
+- **The shell owns the window and every decision.** Which tab is shown, when a
+  background tab is unloaded, which keys are shortcuts: all of it lives in
+  `chrust-core`, which knows nothing about Chromium.
+- **Engines only show pages.** An engine creates page views inside a
+  rectangle of the shell's window, loads URLs, and reports what happened as
+  `EngineEvent`s. The `Engine` trait in `chrust-engine` is the whole contract.
+- **Swapping engines is one line** in `crates/chrust/src/app.rs`
+  (`start_engine`). The stub engine proves the contract: all of
+  `chrust-core`'s tests run against it.
+
+## Chromium through CEF
+
+- Each tab is one CEF browser in a native child window of the Chrust window.
+  Hidden tabs keep their renderer; unloaded (discarded) tabs have none and
+  reload from their URL.
+- Chrust drives CEF's message loop itself (`external_message_pump`). CEF asks
+  for work through `on_schedule_message_pump_work`, which wakes the egui loop.
+- Chromium re-runs `chrust.exe` with `--type=renderer` (and others) for its
+  helper processes. `main` calls `chrust_engine_cef::run_subprocess()` first
+  and exits with its code in those processes.
+- Shortcuts typed while a page has focus are caught in CEF's
+  `on_pre_key_event`, so Ctrl+T, Ctrl+L and Ctrl+K work everywhere.
+- Links that open in a new tab become Chrust tabs. Real popups
+  (`window.open` with a size, such as "Sign in with Google") keep their own
+  window so `window.opener` keeps working.
+- `unsafe` code is limited to `chrust-engine-cef/src/native.rs`: moving,
+  showing, hiding and destroying page windows.
+
+## Tab lifecycle
+
+Phase 1 has three states: Active, Background (loaded, hidden) and Discarded
+(no renderer). With `discard_background_after_mins` set in `chrust.toml`,
+background tabs untouched for that long are unloaded, except pinned and
+loading tabs. Restored sessions load lazily: only the selected tab loads at
+start, which keeps startup fast however many tabs were open.
+
+Frozen (renderer kept, script paused) and the memory budget come in Phase 2,
+once the engine interface has freeze support.
+
+## Known gaps in Phase 1
+
+- **Not yet run with Chromium.** The CEF engine type-checks for Windows,
+  Linux and macOS in CI, but its first real run is on a Windows machine.
+- **Chrome extensions need Chrome-style embedding.** Page views use CEF's
+  "Alloy" style, the plain embedding mode. Chrome Web Store extensions need
+  CEF's "Chrome" style, which also changes how windows and closing work.
+  That switch is the first Phase 2 engine task.
+- **Sandbox off on Windows.** Chromium's sandbox on Windows needs the
+  `bootstrap.exe` launcher from CEF. It is behind the `sandbox` feature and
+  must be on before any public build.
+- **macOS page views** are not implemented (`native.rs` returns an error).
+- **Idle redraws.** The UI redraws about 30 times a second while Chromium
+  runs, because CEF wants pumping that often. Moving the pump to a timer that
+  does not redraw is a Phase 2 performance task.
+- **Not in Phase 1 by design:** sync, payments, and the opt-in idle-mining
+  module. They come in later phases as the plan says.
