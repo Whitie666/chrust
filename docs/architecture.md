@@ -29,8 +29,15 @@
 - Each tab is one CEF browser in a native child window of the Chrust window.
   Hidden tabs keep their renderer; unloaded (discarded) tabs have none and
   reload from their URL.
-- Chrust drives CEF's message loop itself (`external_message_pump`). CEF asks
-  for work through `on_schedule_message_pump_work`, which wakes the egui loop.
+- On Windows and Linux, CEF's browser-process UI thread runs on its own thread
+  (`multi_threaded_message_loop`). Compositing, input and video never wait for
+  the shell's UI, and the shell only redraws when the engine reports
+  something. Browsers are created asynchronously and bound to their view in
+  `on_after_created`; anything the shell asked for meanwhile (bounds,
+  visibility, a navigation, a close) is applied then. Window moves are posted
+  to CEF's thread (`SWP_ASYNCWINDOWPOS`, `ShowWindowAsync`) so neither thread
+  waits on the other. macOS has no such mode, so there the shell pumps CEF
+  (`external_message_pump`).
 - Chromium re-runs `chrust.exe` with `--type=renderer` (and others) for its
   helper processes. `main` calls `chrust_engine_cef::run_subprocess()` first
   and exits with its code in those processes.
@@ -65,8 +72,5 @@ once the engine interface has freeze support.
   `bootstrap.exe` launcher from CEF. It is behind the `sandbox` feature and
   must be on before any public build.
 - **macOS page views** are not implemented (`native.rs` returns an error).
-- **Idle redraws.** The UI redraws about 30 times a second while Chromium
-  runs, because CEF wants pumping that often. Moving the pump to a timer that
-  does not redraw is a Phase 2 performance task.
 - **Not in Phase 1 by design:** sync, payments, and the opt-in idle-mining
   module. They come in later phases as the plan says.

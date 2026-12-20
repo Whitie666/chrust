@@ -15,8 +15,8 @@ mod imp {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DestroyWindow, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-        ShowWindow,
+        DestroyWindow, SW_HIDE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+        SWP_NOZORDER, SetWindowPos, ShowWindowAsync,
     };
 
     fn hwnd(handle: cef_window_handle_t) -> HWND {
@@ -37,7 +37,9 @@ mod imp {
             return;
         }
         // SAFETY: `handle` is the live child window CEF created for a browser
-        // we still hold; SetWindowPos only moves and sizes it.
+        // we still hold; SetWindowPos only moves and sizes it. The window
+        // belongs to CEF's UI thread, so the change is posted to that thread
+        // (SWP_ASYNCWINDOWPOS) instead of waiting on it.
         unsafe {
             SetWindowPos(
                 hwnd(handle),
@@ -46,7 +48,7 @@ mod imp {
                 r.y,
                 r.width.max(0),
                 r.height.max(0),
-                SWP_NOZORDER | SWP_NOACTIVATE,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
             );
         }
     }
@@ -57,7 +59,7 @@ mod imp {
         }
         // SAFETY: as in `set_bounds`.
         unsafe {
-            ShowWindow(
+            ShowWindowAsync(
                 hwnd(handle),
                 if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
             );
@@ -68,8 +70,8 @@ mod imp {
         if handle.0.is_null() {
             return;
         }
-        // SAFETY: called from CEF's DoClose on the UI thread that created the
-        // window, for a browser that is closing; CEF expects the host window
+        // SAFETY: called from CEF's DoClose on CEF's UI thread, which created
+        // the window, for a browser that is closing; CEF expects the host window
         // to be destroyed here.
         unsafe {
             DestroyWindow(hwnd(handle));

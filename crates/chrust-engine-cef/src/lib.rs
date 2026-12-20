@@ -1,8 +1,8 @@
 //! Chromium, embedded through CEF, behind Chrust's [`Engine`] interface.
 //!
 //! Each tab is a CEF browser in a native child window of the Chrust window.
-//! Chrust drives CEF's message loop itself (`external_message_pump`), so
-//! the shell's event loop stays in charge and CEF only runs when it asked to.
+//! On Windows and Linux, CEF's browser-process UI thread runs on its own
+//! thread, so page rendering, input and video never wait for the shell's UI.
 //!
 //! Process model: Chromium starts helper processes (renderer, GPU, network)
 //! by re-running this executable with a `--type=` switch. The executable must
@@ -13,7 +13,7 @@ mod handlers;
 mod keys;
 mod native;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,26 +23,64 @@ use chrust_engine::{
     RawWindowHandle, Rect as EngineRect, ViewId, Waker,
 };
 
-/// CEF's own advice: pump at least this often, even when it scheduled
-/// nothing, so timers inside Chromium are not starved.
-const MAX_PUMP_INTERVAL: Duration = Duration::from_millis(1000 / 30);
+/// Where CEF's browser-process UI thread runs.
+///
+/// On Windows and Linux CEF runs it on its own thread
+/// (`multi_threaded_message_loop`), so Chromium's compositor, input and media
+/// work never waits for the shell to redraw. macOS has no such mode, so
+/// there the shell pumps CEF from its own loop.
+const MULTI_THREADED: bool = !cfg!(target_os = "macos");
+
+/// With the external pump (macOS), pump at least this often even when CEF
+/// scheduled nothing, as CEF's own sample does.
+const MAX_PUMP_INTERVAL: Duration = Duration::from_millis(1000 / 60);
 
 /// How long [`Engine::shutdown`] waits for browsers to close.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// State shared between the engine and CEF's callbacks, which CEF may call
-/// on other threads.
+/// State shared between the engine and CEF's callbacks, which run on CEF's
+/// UI thread.
 pub(crate) struct Shared {
     inner: Mutex<Inner>,
     waker: Waker,
 }
+
+/// The shell's wishes for a view, applied as soon as its browser exists.
+#[derive(Debug, Clone)]
+pub(crate) struct ViewState {
+    pub bounds: EngineRect,
+    pub visible: bool,
+    pub focused: bool,
+    /// A URL to load once the browser exists (navigation requested before
+    /// creation finished).
+    pub pending_url: Option<String>,
+    /// The shell closed the view before its browser was created.
+    pub closing: bool,
+}
+
+/// A CEF browser handle that may cross threads.
+#[derive(Clone)]
+pub(crate) struct SendBrowser(pub Browser);
+
+// SAFETY: CEF browser objects are reference counted with atomic counts, and
+// every method Chrust calls on them from a non-UI thread (load_url, go_back,
+// go_forward, reload, stop_load, host, close_browser, set_focus,
+// window_handle) is documented by CEF as callable from any browser-process
+// thread.
+unsafe impl Send for SendBrowser {}
 
 #[derive(Default)]
 pub(crate) struct Inner {
     pub events: Vec<EngineEvent>,
     /// CEF browser identifier to Chrust view id, for views Chrust created.
     pub views: HashMap<i32, ViewId>,
-    /// When CEF last asked to be pumped.
+    /// Created browsers, by view.
+    pub browsers: HashMap<ViewId, SendBrowser>,
+    /// Views whose browser is still being created, oldest first. CEF creates
+    /// browsers in request order, so `on_after_created` takes the front.
+    pub pending: VecDeque<ViewId>,
+    pub states: HashMap<ViewId, ViewState>,
+    /// When CEF last asked to be pumped (external pump only).
     pub pump_at: Option<Instant>,
     pub shortcuts: Vec<KeyChord>,
 }
@@ -74,6 +112,63 @@ impl Shared {
     pub(crate) fn push(&self, event: EngineEvent) {
         self.lock().events.push(event);
         self.wake();
+    }
+
+    /// Called on CEF's UI thread when a browser exists. Binds it to the
+    /// oldest pending view and applies what the shell asked for meanwhile.
+    pub(crate) fn on_browser_created(&self, browser: &Browser) {
+        let (view, state) = {
+            let mut inner = self.lock();
+            let Some(view) = inner.pending.pop_front() else {
+                return;
+            };
+            inner.views.insert(browser.identifier(), view);
+            inner.browsers.insert(view, SendBrowser(browser.clone()));
+            let state = inner.states.get_mut(&view).map(|s| {
+                let copy = s.clone();
+                s.pending_url = None;
+                copy
+            });
+            (view, state)
+        };
+        let Some(state) = state else {
+            return;
+        };
+        let Some(host) = browser.host() else {
+            return;
+        };
+        if state.closing {
+            host.close_browser(1);
+            return;
+        }
+        let handle = host.window_handle();
+        native::set_bounds(handle, state.bounds);
+        native::set_visible(handle, state.visible);
+        if state.focused {
+            host.set_focus(1);
+        }
+        if let Some(url) = state.pending_url
+            && let Some(frame) = browser.main_frame()
+        {
+            frame.load_url(Some(&CefString::from(url.as_str())));
+        }
+        tracing::debug!(?view, "page view created");
+    }
+
+    /// Called on CEF's UI thread just before a browser is destroyed.
+    pub(crate) fn on_browser_closed(&self, browser: &Browser) {
+        let view = {
+            let mut inner = self.lock();
+            let view = inner.views.remove(&browser.identifier());
+            if let Some(view) = view {
+                inner.browsers.remove(&view);
+                inner.states.remove(&view);
+            }
+            view
+        };
+        if let Some(view) = view {
+            self.push(EngineEvent::ViewClosed { view });
+        }
     }
 }
 
@@ -116,7 +211,6 @@ pub fn run_subprocess() -> Option<i32> {
 pub struct CefEngine {
     shared: Arc<Shared>,
     client: Client,
-    browsers: HashMap<ViewId, Browser>,
     parent: Option<ParentWindow>,
     next_view: u64,
     last_pump: Instant,
@@ -126,7 +220,7 @@ pub struct CefEngine {
 impl std::fmt::Debug for CefEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CefEngine")
-            .field("views", &self.browsers.len())
+            .field("views", &self.shared.lock().states.len())
             .field("running", &self.running)
             .finish_non_exhaustive()
     }
@@ -143,8 +237,8 @@ impl CefEngine {
         let cache = config.profile_dir.join("Default");
         let settings = Settings {
             no_sandbox: (!cfg!(feature = "sandbox")).into(),
-            external_message_pump: 1,
-            multi_threaded_message_loop: 0,
+            multi_threaded_message_loop: MULTI_THREADED.into(),
+            external_message_pump: (!MULTI_THREADED).into(),
             root_cache_path: CefString::from(config.profile_dir.to_string_lossy().as_ref()),
             cache_path: CefString::from(cache.to_string_lossy().as_ref()),
             persist_session_cookies: 1,
@@ -174,13 +268,13 @@ impl CefEngine {
         }
         tracing::info!(
             version = %String::from_utf8_lossy(sys::CEF_VERSION).trim_end_matches('\0'),
+            multi_threaded = MULTI_THREADED,
             "Chromium started"
         );
 
         Ok(Self {
             client: handlers::ChrustClient::new(shared.clone()),
             shared,
-            browsers: HashMap::new(),
             parent: None,
             next_view: 1,
             last_pump: Instant::now(),
@@ -188,8 +282,8 @@ impl CefEngine {
         })
     }
 
-    fn browser(&self, view: ViewId) -> Option<&Browser> {
-        self.browsers.get(&view)
+    fn browser(&self, view: ViewId) -> Option<Browser> {
+        self.shared.lock().browsers.get(&view).map(|b| b.0.clone())
     }
 
     fn host(&self, view: ViewId) -> Option<BrowserHost> {
@@ -200,6 +294,12 @@ impl CefEngine {
         self.shared.lock().pump_at = None;
         self.last_pump = Instant::now();
         do_message_loop_work();
+    }
+
+    fn update_state(&self, view: ViewId, f: impl FnOnce(&mut ViewState)) {
+        if let Some(state) = self.shared.lock().states.get_mut(&view) {
+            f(state);
+        }
     }
 }
 
@@ -232,35 +332,57 @@ impl Engine for CefEngine {
         }
         .set_as_child(handle, &rect);
 
-        let browser = browser_host_create_browser_sync(
+        let view = ViewId(self.next_view);
+        self.next_view += 1;
+        {
+            let mut inner = self.shared.lock();
+            inner.pending.push_back(view);
+            inner.states.insert(
+                view,
+                ViewState {
+                    bounds,
+                    visible: true,
+                    focused: false,
+                    pending_url: None,
+                    closing: false,
+                },
+            );
+        }
+
+        // Asynchronous: the browser is created on CEF's UI thread and bound
+        // to this view in `on_after_created`.
+        let ok = browser_host_create_browser(
             Some(&window_info),
             Some(&mut self.client),
             Some(&CefString::from(url)),
             Some(&BrowserSettings::default()),
             None,
             None,
-        )
-        .ok_or_else(|| EngineError::CreateView("CEF returned no browser".into()))?;
-
-        let view = ViewId(self.next_view);
-        self.next_view += 1;
-        self.shared.lock().views.insert(browser.identifier(), view);
-        self.browsers.insert(view, browser);
+        );
+        if ok != 1 {
+            let mut inner = self.shared.lock();
+            inner.pending.retain(|v| *v != view);
+            inner.states.remove(&view);
+            return Err(EngineError::CreateView(
+                "CEF refused to create a browser".into(),
+            ));
+        }
         Ok(view)
     }
 
     fn close_view(&mut self, view: ViewId) {
-        if let Some(host) = self.host(view) {
+        match self.host(view) {
             // Force: Chrust already decided to close the tab, so unload
             // prompts are skipped. `do_close` then tears the window down.
-            host.close_browser(1);
+            Some(host) => host.close_browser(1),
+            None => self.update_state(view, |s| s.closing = true),
         }
-        self.browsers.remove(&view);
     }
 
     fn navigate(&mut self, view: ViewId, url: &str) {
-        if let Some(frame) = self.browser(view).and_then(|b| b.main_frame()) {
-            frame.load_url(Some(&CefString::from(url)));
+        match self.browser(view).and_then(|b| b.main_frame()) {
+            Some(frame) => frame.load_url(Some(&CefString::from(url))),
+            None => self.update_state(view, |s| s.pending_url = Some(url.to_owned())),
         }
     }
 
@@ -289,20 +411,21 @@ impl Engine for CefEngine {
     }
 
     fn set_bounds(&mut self, view: ViewId, bounds: EngineRect) {
+        self.update_state(view, |s| s.bounds = bounds);
         if let Some(host) = self.host(view) {
             native::set_bounds(host.window_handle(), bounds);
-            host.was_resized();
         }
     }
 
     fn set_visible(&mut self, view: ViewId, visible: bool) {
+        self.update_state(view, |s| s.visible = visible);
         if let Some(host) = self.host(view) {
             native::set_visible(host.window_handle(), visible);
-            host.was_hidden((!visible).into());
         }
     }
 
     fn set_focus(&mut self, view: ViewId, focused: bool) {
+        self.update_state(view, |s| s.focused = focused);
         if let Some(host) = self.host(view) {
             host.set_focus(focused.into());
             if !focused && let Some(parent) = self.parent {
@@ -316,7 +439,9 @@ impl Engine for CefEngine {
     }
 
     fn pump(&mut self) -> PumpResult {
-        if !self.running {
+        if MULTI_THREADED || !self.running {
+            // CEF runs on its own thread and wakes the shell only when it
+            // has events, so the UI does not redraw while a video plays.
             return PumpResult::default();
         }
         let now = Instant::now();
@@ -338,27 +463,23 @@ impl Engine for CefEngine {
     }
 
     fn drain_events(&mut self) -> Vec<EngineEvent> {
-        let events = std::mem::take(&mut self.shared.lock().events);
-        for event in &events {
-            if let EngineEvent::ViewClosed { view } = event {
-                self.browsers.remove(view);
-            }
-        }
-        events
+        std::mem::take(&mut self.shared.lock().events)
     }
 
     fn shutdown(&mut self) {
         if !self.running {
             return;
         }
-        let views: Vec<ViewId> = self.browsers.keys().copied().collect();
+        let views: Vec<ViewId> = self.shared.lock().states.keys().copied().collect();
         for view in views {
             self.close_view(view);
         }
         // Let every browser finish closing before CEF shuts down.
         let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
-        while !self.shared.lock().views.is_empty() && Instant::now() < deadline {
-            self.do_work();
+        while !self.shared.lock().states.is_empty() && Instant::now() < deadline {
+            if !MULTI_THREADED {
+                self.do_work();
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         self.running = false;

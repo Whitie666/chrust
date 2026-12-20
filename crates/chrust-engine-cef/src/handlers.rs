@@ -208,14 +208,18 @@ wrap_life_span_handler! {
             1
         }
 
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            // Popups get their own top-level windows; only tabs are views.
+            if let Some(browser) = browser.filter(|b| b.is_popup() == 0) {
+                self.shared.on_browser_created(browser);
+            }
+        }
+
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             let Some(browser) = browser else {
                 return;
             };
-            let removed = self.shared.lock().views.remove(&browser.identifier());
-            if let Some(view) = removed {
-                self.shared.push(EngineEvent::ViewClosed { view });
-            }
+            self.shared.on_browser_closed(browser);
         }
     }
 }
