@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-0
+      - run: cargo fmt --all --check
+      - name: Clippy (Chromium engine type-checked without CEF download)
+        run: cargo clippy --workspace --exclude chrust-engine-servo --all-targets --features chrust-engine-cef/dox -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --exclude chrust-engine-cef --exclude chrust-engine-servo --no-default-features
+
+  windows-build:
+    name: Windows build with Chromium
+    runs-on: windows-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Build
+        run: cargo build --release -p chrust
+      - name: Collect Chrust and the Chromium runtime
+        shell: pwsh
+        run: |
+          $out = "chrust-windows"
+          New-Item -ItemType Directory $out | Out-Null
+          $r = "target/release"
+          Copy-Item "$r/chrust.exe" $out
+          # The CEF build script copies the runtime next to the program only
+          # when it runs; with a cached build it doesn't, so take the
+          # runtime from CEF's own folder instead.
+          $cef = Get-ChildItem "$r/build" -Recurse -Filter libcef.dll |
+            Select-Object -First 1
+          if (-not $cef) { throw "libcef.dll not found under $r/build" }
+          $src = $cef.DirectoryName
+          Get-ChildItem "$src/*" -File -Include *.dll,*.pak,*.dat,*.bin,*.json -Name |
+            ForEach-Object { Copy-Item "$src/$_" $out }
+          Copy-Item "$src/locales" $out -Recurse
+          foreach ($f in "libcef.dll", "icudtl.dat", "resources.pak", "locales") {
+            if (-not (Test-Path "$out/$f")) { throw "missing $f in the download" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrust-windows
+          path: chrust-windows
+
+  windows-servo-build:
+    name: Windows build with experimental Servo
+    runs-on: windows-latest
+    needs: check
+    env:
+      # bindgen (used by SpiderMonkey's bindings) needs libclang; the runner
+      # ships LLVM here.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: servo
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - name: Clippy (Servo engine and its Windows window code)
+        run: cargo clippy -p chrust-engine-servo -p chrust-native-view -p chrust --all-targets --features chrust/servo,chrust/cef-dox -- -D warnings
+      - name: Servo engine tests
+        run: cargo test -p chrust-engine-servo
+      # Servo only: Chromium's helper library is built against the static C
+      # runtime and SpiderMonkey against the DLL one, so one program can't
+      # link both on Windows.
+      - name: Build
+        run: cargo build --release -p chrust --no-default-features --features servo
+      - name: Collect Chrust
+        shell: pwsh
+        run: |
+          $out = "chrust-windows-servo"
+          New-Item -ItemType Directory $out | Out-Null
+          $r = "target/release"
+          Copy-Item "$r/chrust.exe" $out
+          Get-ChildItem "$r/*" -File -Include *.dll -Name |
+            ForEach-Object { Copy-Item "$r/$_" $out }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrust-windows-servo
+          path: chrust-windows-servo

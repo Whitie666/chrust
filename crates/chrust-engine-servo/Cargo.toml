@@ -1,0 +1,20 @@
+[package]
+name = "chrust-engine-servo"
+description = "Experimental Servo engine for Chrust"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+chrust-engine.workspace = true
+chrust-native-view.workspace = true
+dpi = "0.1"
+euclid = "0.22"
+keyboard-types = "0.8.3"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+servo = { version = "=0.9.0", default-features = false, features = ["bundled", "js_jit", "harfrust", "aws-lc-rs", "clipboard"] }
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

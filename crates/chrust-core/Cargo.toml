@@ -1,0 +1,24 @@
+[package]
+name = "chrust-core"
+description = "Engine-independent browser logic for Chrust: tabs, commands, omnibox, config, sessions and tab lifecycle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrust-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+raw-window-handle.workspace = true
+chrust-engine-stub.workspace = true
+
+[lints]
+workspace = true

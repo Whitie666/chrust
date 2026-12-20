@@ -1,0 +1,15 @@
+[package]
+name = "chrust-engine"
+description = "Engine-agnostic interface between the Chrust shell and a page engine (Chromium today, Servo later)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+raw-window-handle.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

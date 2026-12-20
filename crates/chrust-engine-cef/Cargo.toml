@@ -1,0 +1,38 @@
+[package]
+name = "chrust-engine-cef"
+description = "Chromium page engine for Chrust, embedded through the Chromium Embedded Framework (CEF)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Type-check and build docs without downloading the CEF binaries.
+dox = ["cef/dox"]
+# Chromium's process sandbox. On Windows this needs the bootstrap.exe
+# launcher; see docs/building.md.
+sandbox = ["cef/sandbox"]
+
+[dependencies]
+cef.workspace = true
+chrust-engine.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl.workspace = true
+
+# This is the one crate allowed to use `unsafe`, for native window calls.
+# It does not inherit the workspace's `unsafe_code = "forbid"`.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
