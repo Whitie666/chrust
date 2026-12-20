@@ -219,7 +219,7 @@ impl SettingsPage {
                             });
                         });
 
-                        if cfg!(feature = "servo") {
+                        if cfg!(all(feature = "servo", feature = "cef")) {
                             section(ui, "Page engine", |ui| {
                                 ui.horizontal(|ui| {
                                     let e = &mut c.engine.page_engine;

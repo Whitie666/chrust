@@ -57,14 +57,18 @@ cargo test --workspace --exclude chrust-engine-cef --exclude chrust-engine-servo
 ## With the experimental Servo engine
 
 ```sh
-cargo build --release -p chrust --features servo
+cargo build --release -p chrust --no-default-features --features servo
 ```
+
+On Windows this build has Servo only: CEF's helper library uses the static
+C runtime and SpiderMonkey the DLL one, so they can't be linked into one
+program. (Elsewhere both can be built together.)
 
 The first build compiles Servo (about 1,000 crates) and downloads a
 prebuilt SpiderMonkey from github.com/servo/mozjs. On Windows it needs LLVM
 (`winget install LLVM.LLVM`) and `LIBCLANG_PATH` pointing at its `bin`
-folder. Pick Servo under Settings > Page engine, or run with
-`--engine servo`. Servo page views are Windows-only for now.
+folder. A Servo-only build starts with Servo; a build with both picks under
+Settings > Page engine, or with `--engine servo`. Servo page views are Windows-only for now.
 
 ## Useful options
 

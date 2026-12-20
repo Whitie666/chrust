@@ -58,7 +58,7 @@ jobs:
           path: chrust-windows
 
   windows-servo-build:
-    name: Windows build with Chromium and experimental Servo
+    name: Windows build with experimental Servo
     runs-on: windows-latest
     needs: check
     env:
@@ -78,18 +78,20 @@ jobs:
         run: cargo clippy -p chrust-engine-servo -p chrust-native-view -p chrust --all-targets --features chrust/servo,chrust/cef-dox -- -D warnings
       - name: Servo engine tests
         run: cargo test -p chrust-engine-servo
+      # Servo only: Chromium's helper library is built against the static C
+      # runtime and SpiderMonkey against the DLL one, so one program can't
+      # link both on Windows.
       - name: Build
-        run: cargo build --release -p chrust --features servo
-      - name: Collect Chrust and the Chromium runtime
+        run: cargo build --release -p chrust --no-default-features --features servo
+      - name: Collect Chrust
         shell: pwsh
         run: |
           $out = "chrust-windows-servo"
           New-Item -ItemType Directory $out | Out-Null
           $r = "target/release"
           Copy-Item "$r/chrust.exe" $out
-          Get-ChildItem "$r/*" -File -Include *.dll,*.pak,*.dat,*.bin,*.json -Name |
+          Get-ChildItem "$r/*" -File -Include *.dll -Name |
             ForEach-Object { Copy-Item "$r/$_" $out }
-          if (Test-Path "$r/locales") { Copy-Item "$r/locales" $out -Recurse }
       - uses: actions/upload-artifact@v4
         with:
           name: chrust-windows-servo

@@ -90,6 +90,7 @@ impl ChrustApp {
         let choice = args.engine.unwrap_or(match config.engine.page_engine {
             PageEngine::Servo if cfg!(feature = "servo") => EngineChoice::Servo,
             _ if cfg!(feature = "cef") => EngineChoice::Chromium,
+            _ if cfg!(feature = "servo") => EngineChoice::Servo,
             _ => EngineChoice::Stub,
         });
         let engine = start_engine(choice, &paths, &config, waker)?;
