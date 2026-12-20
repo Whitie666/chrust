@@ -44,13 +44,15 @@ cargo run --no-default-features -- --engine stub
 | Ctrl+1 … Ctrl+8, Ctrl+9 | Go to tab 1 to 8, last tab |
 | Ctrl+L, Alt+D, F6 | Address bar |
 | Ctrl+K | Command palette: every command, open tab, and the web |
+| Ctrl+Shift+P | Settings (or the ⚙ button) |
 | Ctrl+Shift+B | Switch between horizontal and vertical tabs |
 | Alt+Left / Alt+Right | Back / forward |
 | F5, Ctrl+R | Reload |
 
 Double-click a tab to pin it. Middle-click closes it.
 
-Every setting lives in `chrust.toml` (on Windows,
+Settings (⚙ in the toolbar) covers start-up pages, search engine, theme, tab
+layout, memory saving and more. Every setting lives in `chrust.toml` (on Windows,
 `%APPDATA%\Chrust\config\chrust.toml`). It is created with comments on first
 run, and changes apply as soon as you save, including new key bindings:
 

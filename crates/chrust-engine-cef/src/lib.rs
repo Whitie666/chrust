@@ -36,7 +36,7 @@ const MULTI_THREADED: bool = !cfg!(target_os = "macos");
 const MAX_PUMP_INTERVAL: Duration = Duration::from_millis(1000 / 60);
 
 /// How long [`Engine::shutdown`] waits for browsers to close.
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// State shared between the engine and CEF's callbacks, which run on CEF's
 /// UI thread.
@@ -466,23 +466,43 @@ impl Engine for CefEngine {
         std::mem::take(&mut self.shared.lock().events)
     }
 
-    fn shutdown(&mut self) {
-        if !self.running {
-            return;
-        }
+    fn close_all(&mut self) {
         let views: Vec<ViewId> = self.shared.lock().states.keys().copied().collect();
         for view in views {
             self.close_view(view);
         }
-        // Let every browser finish closing before CEF shuts down.
+    }
+
+    fn live_views(&self) -> usize {
+        self.shared.lock().states.len()
+    }
+
+    fn shutdown(&mut self) {
+        if !self.running {
+            return;
+        }
+        self.running = false;
+        self.close_all();
+        // Normally the shell has already waited for close_all() while its
+        // event loop kept running. If not, wait briefly; on Windows, closing
+        // a page window needs the shell's UI thread, so this can only finish
+        // with the external pump.
         let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
-        while !self.shared.lock().states.is_empty() && Instant::now() < deadline {
+        while self.live_views() > 0 && Instant::now() < deadline {
             if !MULTI_THREADED {
                 self.do_work();
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.running = false;
+        if self.live_views() > 0 {
+            // CefShutdown with live browsers can hang; the OS ends Chromium's
+            // helper processes when Chrust exits.
+            tracing::warn!(
+                views = self.live_views(),
+                "pages did not close in time; exiting without CEF shutdown"
+            );
+            return;
+        }
         cef::shutdown();
     }
 }

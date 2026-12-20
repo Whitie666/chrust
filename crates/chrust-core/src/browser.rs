@@ -19,6 +19,7 @@ const CLOSED_TAB_MEMORY: usize = 25;
 pub enum UiRequest {
     FocusAddressBar,
     OpenCommandPalette,
+    OpenSettings,
     Quit,
 }
 
@@ -34,6 +35,9 @@ pub struct Browser {
     keymap: Keymap,
     policy: LifecyclePolicy,
     session_dirty: bool,
+    /// The browser's own full-window UI (Settings) covers the page area, so
+    /// pages stay hidden.
+    overlay: bool,
 }
 
 impl std::fmt::Debug for Browser {
@@ -65,6 +69,7 @@ impl Browser {
             keymap,
             policy,
             session_dirty: false,
+            overlay: false,
         }
     }
 
@@ -368,6 +373,7 @@ impl Browser {
             }
             Command::FocusAddressBar => return Some(UiRequest::FocusAddressBar),
             Command::CommandPalette => return Some(UiRequest::OpenCommandPalette),
+            Command::OpenSettings => return Some(UiRequest::OpenSettings),
             Command::ToggleTabLayout => {
                 self.config.tabs.layout = match self.config.tabs.layout {
                     TabLayout::Horizontal => TabLayout::Vertical,
@@ -491,6 +497,35 @@ impl Browser {
         std::mem::take(&mut self.session_dirty)
     }
 
+    /// Shows or hides the browser's own full-window UI over the pages.
+    pub fn set_overlay(&mut self, overlay: bool) {
+        if self.overlay == overlay {
+            return;
+        }
+        self.overlay = overlay;
+        if let Some(view) = self.active_tab().and_then(|t| t.view) {
+            self.engine.set_visible(view, !overlay);
+        }
+    }
+
+    pub fn overlay(&self) -> bool {
+        self.overlay
+    }
+
+    /// Starts closing every page without waiting; see
+    /// [`Engine::close_all`]. Poll [`Browser::shutdown_ready`] from the event
+    /// loop, then call [`Browser::shutdown`].
+    pub fn begin_shutdown(&mut self) {
+        self.engine.close_all();
+        for tab in &mut self.tabs {
+            tab.view = None;
+        }
+    }
+
+    pub fn shutdown_ready(&self) -> bool {
+        self.engine.live_views() == 0
+    }
+
     pub fn shutdown(&mut self) {
         self.engine.shutdown();
         for tab in &mut self.tabs {
@@ -548,7 +583,7 @@ impl Browser {
         tab.last_active = now;
         if let Some(view) = tab.view {
             self.engine.set_bounds(view, content);
-            self.engine.set_visible(view, true);
+            self.engine.set_visible(view, !self.overlay);
         }
     }
 }

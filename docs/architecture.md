@@ -41,6 +41,13 @@
 - Chromium re-runs `chrust.exe` with `--type=renderer` (and others) for its
   helper processes. `main` calls `chrust_engine_cef::run_subprocess()` first
   and exits with its code in those processes.
+- Closing Chrust never blocks the UI thread. Closing a page destroys its
+  window on CEF's thread, which sends messages to Chrust's window, so the
+  shell hides its window, asks every page to close, and keeps its event loop
+  running until they have (at most 5 seconds) before shutting CEF down.
+- `chrust.exe` carries a Windows application manifest. Without its
+  `supportedOS` entries Windows reports itself to Chromium as Windows 8, and
+  Chromium then holds back GPU compositing and video features.
 - Shortcuts typed while a page has focus are caught in CEF's
   `on_pre_key_event`, so Ctrl+T, Ctrl+L and Ctrl+K work everywhere.
 - Links that open in a new tab become Chrust tabs. Real popups

@@ -14,12 +14,25 @@ use eframe::egui;
 
 use crate::palette::{self, Palette};
 use crate::paths::Paths;
+use crate::settings::SettingsPage;
 use crate::{Args, EngineChoice};
 
 const CONFIG_POLL: Duration = Duration::from_secs(1);
 const LIFECYCLE_TICK: Duration = Duration::from_secs(30);
 const SESSION_SAVE: Duration = Duration::from_secs(10);
 const TAB_WIDTH: f32 = 180.0;
+/// How long to wait for pages to close on exit before giving up on them.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Where the app is in closing down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Exit {
+    Running,
+    /// Pages are closing; the window is hidden but the event loop keeps
+    /// running, which Chromium needs to tear its windows down.
+    Closing(Instant),
+    Done,
+}
 
 /// Something the user did this frame, applied after drawing.
 #[derive(Debug, Clone)]
@@ -31,6 +44,7 @@ enum Action {
     Navigate(String),
     Palette(palette::Action),
     ClosePalette,
+    CloseSettings,
 }
 
 #[derive(Debug, Default)]
@@ -54,7 +68,8 @@ pub struct ChrustApp {
     last_session_save: Instant,
     window_title: String,
     applied_appearance: Option<(Theme, f32)>,
-    shut_down: bool,
+    exit: Exit,
+    settings: Option<SettingsPage>,
     is_stub: bool,
 }
 
@@ -96,7 +111,8 @@ impl ChrustApp {
             last_session_save: now,
             window_title: String::new(),
             applied_appearance: None,
-            shut_down: false,
+            exit: Exit::Running,
+            settings: None,
             is_stub: args.engine == EngineChoice::Stub,
         })
     }
@@ -112,10 +128,12 @@ impl ChrustApp {
                 self.palette = Some(Palette::open());
                 self.browser.focus_page(false);
             }
-            UiRequest::Quit => {
-                self.shutdown();
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            UiRequest::OpenSettings => {
+                self.palette = None;
+                self.settings = Some(SettingsPage::new(self.browser.config()));
+                self.browser.set_overlay(true);
             }
+            UiRequest::Quit => self.start_exit(ctx),
         }
         ctx.request_repaint();
     }
@@ -134,6 +152,7 @@ impl ChrustApp {
                 None
             }
             Action::Navigate(input) => {
+                self.close_settings();
                 self.browser.navigate_active(&input, now);
                 self.omnibox.editing = false;
                 self.browser.focus_page(true);
@@ -141,6 +160,9 @@ impl ChrustApp {
             }
             Action::Palette(palette_action) => {
                 self.palette = None;
+                if !matches!(palette_action, palette::Action::Run(_)) {
+                    self.close_settings();
+                }
                 match palette_action {
                     palette::Action::Run(command) => self.browser.execute(command, now),
                     palette::Action::SwitchToTab(i) => {
@@ -158,6 +180,10 @@ impl ChrustApp {
             Action::ClosePalette => {
                 self.palette = None;
                 self.browser.focus_page(true);
+                None
+            }
+            Action::CloseSettings => {
+                self.close_settings();
                 None
             }
         };
@@ -250,14 +276,57 @@ impl ChrustApp {
         }
     }
 
-    fn shutdown(&mut self) {
-        if self.shut_down {
+    fn close_settings(&mut self) {
+        if self.settings.take().is_some() {
+            self.browser.set_overlay(false);
+        }
+    }
+
+    fn settings_page(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
+        let Some(page) = self.settings.as_mut() else {
+            return Vec::new();
+        };
+        let path = self.paths.config_file.display().to_string();
+        let outcome = page.ui(ui, &self.browser, &path);
+        if outcome.changed {
+            let config = page.draft.clone();
+            if let Err(e) = config.save(&self.paths.config_file) {
+                self.config_error = Some(format!("Could not save settings: {e}"));
+            }
+            self.browser.set_config(config);
+        }
+        if outcome.open_file {
+            open_in_os(&self.paths.config_file);
+        }
+        if outcome.close {
+            vec![Action::CloseSettings]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Starts closing: saves the tabs, hides the window and asks every page
+    /// to close. The event loop keeps running until they have, because
+    /// Chromium tears its windows down with messages to this thread; waiting
+    /// here instead is what froze the browser when closing during a video.
+    fn start_exit(&mut self, ctx: &egui::Context) {
+        if self.exit != Exit::Running {
             return;
         }
-        self.shut_down = true;
         if let Err(e) = self.browser.session().save(&self.paths.session_file) {
             tracing::warn!("could not save open tabs: {e}");
         }
+        self.browser.begin_shutdown();
+        self.exit = Exit::Closing(Instant::now());
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        ctx.request_repaint();
+    }
+
+    fn finish_exit(&mut self) {
+        if self.exit == Exit::Done {
+            return;
+        }
+        self.exit = Exit::Done;
         self.browser.shutdown();
     }
 
@@ -341,6 +410,7 @@ impl ChrustApp {
         let forward_hint = self.hint(Command::Forward);
         let reload_hint = self.hint(Command::Reload);
         let palette_hint = self.hint(Command::CommandPalette);
+        let settings_hint = self.hint(Command::OpenSettings);
 
         ui.horizontal(|ui| {
             if ui
@@ -368,7 +438,7 @@ impl ChrustApp {
                 actions.push(Action::Run(Command::Home));
             }
 
-            let menu_width = 32.0;
+            let menu_width = 64.0;
             if !self.omnibox.editing {
                 self.omnibox.text = url;
             }
@@ -399,6 +469,9 @@ impl ChrustApp {
 
             if ui.button("☰").on_hover_text(palette_hint).clicked() {
                 actions.push(Action::Run(Command::CommandPalette));
+            }
+            if ui.button("⚙").on_hover_text(settings_hint).clicked() {
+                actions.push(Action::Run(Command::OpenSettings));
             }
         });
     }
@@ -491,8 +564,19 @@ impl ChrustApp {
 
 impl eframe::App for ChrustApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.shut_down {
-            return;
+        match self.exit {
+            Exit::Running => {}
+            Exit::Closing(since) => {
+                self.browser.pump(Instant::now());
+                if self.browser.shutdown_ready() || since.elapsed() >= EXIT_TIMEOUT {
+                    self.finish_exit();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(15));
+                }
+                return;
+            }
+            Exit::Done => return,
         }
         let now = Instant::now();
         let (pump, requests) = self.browser.pump(now);
@@ -506,11 +590,11 @@ impl eframe::App for ChrustApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        if self.shut_down {
-            return;
+        if ctx.input(|i| i.viewport().close_requested()) && self.exit != Exit::Done {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.start_exit(&ctx);
         }
-        if ctx.input(|i| i.viewport().close_requested()) {
-            self.shutdown();
+        if self.exit != Exit::Running {
             return;
         }
         self.apply_appearance(&ctx);
@@ -566,7 +650,11 @@ impl eframe::App for ChrustApp {
                 } else {
                     self.browser.set_content_rect(rect);
                 }
-                if self.is_stub {
+                if self.settings.is_some() {
+                    egui::Frame::central_panel(ui.style()).show(ui, |ui| {
+                        actions.extend(self.settings_page(ui));
+                    });
+                } else if self.is_stub {
                     ui.centered_and_justified(|ui| {
                         let url = self.browser.active_tab().map(|t| t.url.as_str()).unwrap_or("");
                         ui.label(format!(
@@ -583,7 +671,11 @@ impl eframe::App for ChrustApp {
     }
 
     fn on_exit(&mut self) {
-        self.shutdown();
+        if self.exit == Exit::Running {
+            let _ = self.browser.session().save(&self.paths.session_file);
+            self.browser.begin_shutdown();
+        }
+        self.finish_exit();
     }
 }
 
@@ -613,6 +705,23 @@ fn start_engine(
         }
         #[cfg(not(feature = "cef"))]
         EngineChoice::Chromium => Err("this build has no Chromium engine".into()),
+    }
+}
+
+/// Opens a file with the program the OS associates with it.
+fn open_in_os(path: &std::path::Path) {
+    let result = if cfg!(target_os = "windows") {
+        std::process::Command::new("notepad.exe").arg(path).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+            .arg("-t")
+            .arg(path)
+            .spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(path).spawn()
+    };
+    if let Err(e) = result {
+        tracing::warn!("could not open {}: {e}", path.display());
     }
 }
 

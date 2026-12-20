@@ -185,6 +185,16 @@ pub trait Engine {
     /// Takes every event that happened since the last call.
     fn drain_events(&mut self) -> Vec<EngineEvent>;
 
-    /// Closes every view and stops the engine. Called once, before exit.
+    /// Starts closing every view without waiting. The shell keeps its event
+    /// loop running until [`Engine::live_views`] reaches 0, then calls
+    /// [`Engine::shutdown`]. Native engines need this: their windows are
+    /// torn down with messages the shell's UI thread must keep handling.
+    fn close_all(&mut self);
+
+    /// Views that exist or are still closing.
+    fn live_views(&self) -> usize;
+
+    /// Stops the engine. Called once, before exit, ideally after
+    /// [`Engine::close_all`] has finished.
     fn shutdown(&mut self);
 }

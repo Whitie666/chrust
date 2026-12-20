@@ -202,6 +202,17 @@ impl Engine for StubEngine {
         std::mem::take(&mut self.events)
     }
 
+    fn close_all(&mut self) {
+        let ids: Vec<ViewId> = self.views.keys().copied().collect();
+        for id in ids {
+            self.close_view(id);
+        }
+    }
+
+    fn live_views(&self) -> usize {
+        self.views.len()
+    }
+
     fn shutdown(&mut self) {
         let ids: Vec<ViewId> = self.views.keys().copied().collect();
         for id in ids {

@@ -6,6 +6,7 @@ mod app;
 mod input;
 mod palette;
 mod paths;
+mod settings;
 
 use std::process::ExitCode;
 

@@ -58,6 +58,12 @@ impl Engine for Shared {
     fn drain_events(&mut self) -> Vec<EngineEvent> {
         self.0.borrow_mut().drain_events()
     }
+    fn close_all(&mut self) {
+        self.0.borrow_mut().close_all()
+    }
+    fn live_views(&self) -> usize {
+        self.0.borrow().live_views()
+    }
     fn shutdown(&mut self) {
         self.0.borrow_mut().shutdown()
     }
@@ -298,4 +304,28 @@ fn session_reflects_tabs() {
     assert!(!b.take_session_dirty());
     let s = b.session();
     assert_eq!(s.tabs[0].url, "https://a.com/");
+}
+
+#[test]
+fn shutdown_closes_views_without_blocking() {
+    let (mut b, stub, now) = browser();
+    b.execute(Command::NewTab, now);
+    assert_eq!(stub.borrow().view_count(), 2);
+    b.begin_shutdown();
+    assert!(b.shutdown_ready());
+    assert_eq!(stub.borrow().view_count(), 0);
+}
+
+#[test]
+fn overlay_hides_pages_until_closed() {
+    let (mut b, stub, now) = browser();
+    let first = view_of(&b, 0);
+    b.set_overlay(true);
+    assert!(!stub.borrow().view(first).unwrap().visible);
+    // Switching tabs under the overlay keeps pages hidden.
+    b.execute(Command::NewTab, now);
+    let second = view_of(&b, 1);
+    assert!(!stub.borrow().view(second).unwrap().visible);
+    b.set_overlay(false);
+    assert!(stub.borrow().view(second).unwrap().visible);
 }

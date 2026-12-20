@@ -26,6 +26,7 @@ pub enum Command {
     Home,
     FocusAddressBar,
     CommandPalette,
+    OpenSettings,
     ToggleTabLayout,
     Quit,
 }
@@ -46,6 +47,7 @@ impl Command {
         Command::Stop,
         Command::Home,
         Command::FocusAddressBar,
+        Command::OpenSettings,
         Command::ToggleTabLayout,
         Command::Quit,
     ];
@@ -68,6 +70,7 @@ impl Command {
             Command::Home => "Home page".into(),
             Command::FocusAddressBar => "Focus address bar".into(),
             Command::CommandPalette => "Command palette".into(),
+            Command::OpenSettings => "Settings".into(),
             Command::ToggleTabLayout => "Switch between vertical and horizontal tabs".into(),
             Command::Quit => "Quit Chrust".into(),
         }
@@ -118,6 +121,7 @@ impl Default for Keymap {
             ),
             (KeyChord::new(Key::F(6)), Command::FocusAddressBar),
             (p(Key::Char('K')), Command::CommandPalette),
+            (p(Key::Char('P')).shift(), Command::OpenSettings),
             (p(Key::Char('B')).shift(), Command::ToggleTabLayout),
             (p(Key::Char('Q')).shift(), Command::Quit),
         ]);
@@ -156,8 +160,15 @@ impl Keymap {
             .filter(|(_, c)| **c == command)
             .map(|(k, _)| *k)
             .collect();
-        // Prefer the simplest chord, so menus show Ctrl+T, not Ctrl+Shift+T.
-        chords.sort_by_key(|k| (u8::from(k.shift) + u8::from(k.alt), k.to_string()));
+        // Prefer the simplest, best-known chord, so menus show Ctrl+T rather
+        // than Ctrl+Shift+T, and Ctrl+W rather than Ctrl+F4.
+        chords.sort_by_key(|k| {
+            (
+                u8::from(k.shift) + u8::from(k.alt),
+                !matches!(k.key, Key::Char(_)),
+                k.to_string(),
+            )
+        });
         chords.into_iter().next()
     }
 
@@ -216,6 +227,13 @@ mod tests {
                 "Ctrl+R"
             }
         );
+    }
+
+    #[test]
+    fn chord_for_prefers_letters_over_function_keys() {
+        let km = Keymap::default();
+        let close = km.chord_for(Command::CloseTab).unwrap();
+        assert_eq!(close.key, Key::Char('W'));
     }
 
     #[test]

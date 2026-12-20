@@ -151,6 +151,21 @@ impl Config {
         }
     }
 
+    /// Writes the config to `path` as TOML, as the Settings page does.
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        let body = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let text = format!(
+            "# Chrust settings, saved from the Settings page. You can edit this file;\n\
+             # changes apply as soon as you save it.\n\n{body}"
+        );
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, path)
+    }
+
     /// The default keymap with the user's `[keys]` applied.
     pub fn keymap(&self) -> (Keymap, Vec<KeyWarning>) {
         let mut keymap = Keymap::default();
@@ -290,6 +305,18 @@ mod tests {
         );
         assert_eq!(km.lookup(&"Ctrl+W".parse().unwrap()), None);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn save_round_trips() {
+        let dir = std::env::temp_dir().join(format!("chrust-config-{}", std::process::id()));
+        let path = dir.join("chrust.toml");
+        let mut c = Config::default();
+        c.tabs.layout = TabLayout::Vertical;
+        c.keys.insert("Ctrl+Shift+N".into(), "new-tab".into());
+        c.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), c);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
