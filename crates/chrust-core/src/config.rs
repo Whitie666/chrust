@@ -76,6 +76,9 @@ pub struct Memory {
     /// reload when selected again. 0 turns it off. Pinned and loading tabs
     /// are never unloaded.
     pub discard_background_after_mins: u32,
+    /// Most page processes Chromium may run (0 = Chromium decides). Applies
+    /// after a restart.
+    pub max_page_processes: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -209,6 +212,9 @@ vertical_width = 240.0
 # Unload background tabs untouched for this many minutes (0 = never).
 # Pinned and loading tabs are never unloaded.
 discard_background_after_mins = 0
+# Most page processes Chromium may run (0 = let Chromium decide). Lower
+# saves memory, but tabs then share processes. Applies after a restart.
+max_page_processes = 0
 
 [appearance]
 # "system", "dark" or "light".

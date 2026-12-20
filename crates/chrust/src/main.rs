@@ -4,6 +4,7 @@
 
 mod app;
 mod input;
+mod memory_meter;
 mod palette;
 mod paths;
 mod settings;
@@ -80,6 +81,28 @@ fn parse_args(raw: impl Iterator<Item = String>) -> Result<Option<Args>, String>
 }
 
 /// The window and taskbar icon: 128 x 128 RGBA, from assets/icon.
+/// GPU settings for the shell's own toolbar and tabs, which need very little:
+/// the integrated GPU instead of waking a discrete one, one graphics API
+/// instead of loading every driver the system has, and one frame in flight.
+/// `WGPU_BACKEND` and `WGPU_POWER_PREF` still override these.
+fn lean_wgpu() -> eframe::egui_wgpu::WgpuConfiguration {
+    use eframe::egui_wgpu::{SurfaceConfig, WgpuConfiguration, WgpuSetup, wgpu};
+
+    let mut config = WgpuConfiguration {
+        surface: SurfaceConfig::LOW_LATENCY,
+        ..Default::default()
+    };
+    if let WgpuSetup::CreateNew(setup) = &mut config.wgpu_setup {
+        setup.power_preference =
+            wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::LowPower);
+        if cfg!(target_os = "windows") && wgpu::Backends::from_env().is_none() {
+            // Without this, wgpu loads the Vulkan driver as well as DirectX 12.
+            setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        }
+    }
+    config
+}
+
 fn app_icon() -> eframe::egui::IconData {
     const SIZE: u32 = 128;
     let rgba = include_bytes!("../../../assets/icon/chrust-128.rgba").to_vec();
@@ -142,6 +165,7 @@ fn main() -> ExitCode {
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([480.0, 320.0])
             .with_icon(app_icon()),
+        wgpu_options: lean_wgpu(),
         ..Default::default()
     };
     #[cfg(target_os = "linux")]

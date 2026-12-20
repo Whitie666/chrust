@@ -28,6 +28,8 @@ pub enum Command {
     CommandPalette,
     OpenSettings,
     ToggleTabLayout,
+    /// Unloads every tab except the selected and pinned ones, to free memory.
+    UnloadBackgroundTabs,
     Quit,
 }
 
@@ -49,6 +51,7 @@ impl Command {
         Command::FocusAddressBar,
         Command::OpenSettings,
         Command::ToggleTabLayout,
+        Command::UnloadBackgroundTabs,
         Command::Quit,
     ];
 
@@ -72,6 +75,7 @@ impl Command {
             Command::CommandPalette => "Command palette".into(),
             Command::OpenSettings => "Settings".into(),
             Command::ToggleTabLayout => "Switch between vertical and horizontal tabs".into(),
+            Command::UnloadBackgroundTabs => "Unload background tabs to free memory".into(),
             Command::Quit => "Quit Chrust".into(),
         }
     }

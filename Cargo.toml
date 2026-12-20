@@ -17,6 +17,7 @@ publish = false
 repository = "https://github.com/Whitie666/chrust"
 
 [workspace.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 chrust-core = { path = "crates/chrust-core" }
 chrust-engine = { path = "crates/chrust-engine" }
 chrust-engine-cef = { path = "crates/chrust-engine-cef" }

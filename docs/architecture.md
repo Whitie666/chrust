@@ -64,8 +64,34 @@ background tabs untouched for that long are unloaded, except pinned and
 loading tabs. Restored sessions load lazily: only the selected tab loads at
 start, which keeps startup fast however many tabs were open.
 
+The "Unload background tabs" command (palette, Settings, or a click on the
+memory figure in the toolbar) unloads every tab except the selected and
+pinned ones at once.
+
 Frozen (renderer kept, script paused) and the memory budget come in Phase 2,
 once the engine interface has freeze support.
+
+## Memory
+
+The toolbar shows how much memory Chrust and its Chromium processes use,
+measured every 5 seconds (working set on Windows, resident memory
+elsewhere; shared pages count once per process, so it reads a little high).
+
+What Chrust does to keep it down:
+
+- **`--process-per-site`**: tabs on the same site share one page process
+  instead of one each.
+- **No spare page process**: Chromium normally keeps one warm for the next
+  tab (`SpareRendererForSitePerProcess`), costing tens of MB all the time.
+- **No background downloads**: `--disable-background-networking` and
+  `--disable-component-update` stop field trials and component updates that
+  an embedded Chromium doesn't use.
+- **Page-process cap**: `[memory] max_page_processes` sets
+  `--renderer-process-limit`. Off by default, because tabs that share a
+  process slow each other down.
+- **Lean shell GPU setup**: the toolbar renders with the low-power GPU, only
+  DirectX 12 on Windows (wgpu would otherwise load the Vulkan driver too),
+  and one frame in flight.
 
 ## Known gaps in Phase 1
 

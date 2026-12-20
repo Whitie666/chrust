@@ -69,6 +69,10 @@ pub struct EngineConfig {
     pub remote_debugging_port: Option<u16>,
     /// Locale such as `en-US`; `None` uses the system locale.
     pub locale: Option<String>,
+    /// Most page (renderer) processes the engine may start; `None` lets the
+    /// engine decide. Lower saves memory, but more tabs share a process, so
+    /// one busy page can slow the others down.
+    pub renderer_process_limit: Option<u32>,
 }
 
 impl std::fmt::Debug for EngineConfig {

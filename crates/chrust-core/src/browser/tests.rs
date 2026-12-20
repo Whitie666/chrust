@@ -278,6 +278,37 @@ fn old_background_tabs_are_unloaded_and_come_back() {
 }
 
 #[test]
+fn unload_command_frees_all_but_selected_and_pinned_tabs() {
+    let (mut b, stub, now) = browser();
+    b.navigate_active("pinned.com", now);
+    b.execute(Command::TogglePinTab, now);
+    for site in ["a.com", "b.com"] {
+        b.execute(Command::NewTab, now);
+        b.navigate_active(site, now);
+    }
+    b.pump(now);
+    assert_eq!(stub.borrow().view_count(), 3);
+
+    b.execute(Command::UnloadBackgroundTabs, now);
+    assert_eq!(stub.borrow().view_count(), 2, "pinned and selected stay");
+    assert_eq!(b.tabs().len(), 3);
+    assert!(
+        b.tabs()
+            .iter()
+            .any(|t| t.url == "https://a.com/" && t.view.is_none())
+    );
+
+    let a = b
+        .tabs()
+        .iter()
+        .position(|t| t.url == "https://a.com/")
+        .unwrap();
+    b.activate(a, now);
+    b.pump(now);
+    assert_eq!(stub.borrow().view_count(), 3, "it reloads when selected");
+}
+
+#[test]
 fn page_closing_itself_closes_its_tab() {
     let (mut b, stub, now) = browser();
     b.execute(Command::NewTab, now);

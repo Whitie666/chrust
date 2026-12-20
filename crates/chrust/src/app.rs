@@ -12,6 +12,7 @@ use chrust_engine::{Engine, ParentWindow, Rect, Waker};
 use chrust_engine_stub::StubEngine;
 use eframe::egui;
 
+use crate::memory_meter::MemoryMeter;
 use crate::palette::{self, Palette};
 use crate::paths::Paths;
 use crate::settings::SettingsPage;
@@ -71,6 +72,7 @@ pub struct ChrustApp {
     exit: Exit,
     settings: Option<SettingsPage>,
     is_stub: bool,
+    memory: MemoryMeter,
 }
 
 type AppError = Box<dyn std::error::Error + Send + Sync>;
@@ -114,6 +116,7 @@ impl ChrustApp {
             exit: Exit::Running,
             settings: None,
             is_stub: args.engine == EngineChoice::Stub,
+            memory: MemoryMeter::start(cc.egui_ctx.clone()),
         })
     }
 
@@ -287,7 +290,7 @@ impl ChrustApp {
             return Vec::new();
         };
         let path = self.paths.config_file.display().to_string();
-        let outcome = page.ui(ui, &self.browser, &path);
+        let outcome = page.ui(ui, &self.browser, &path, self.memory.latest());
         if outcome.changed {
             let config = page.draft.clone();
             if let Err(e) = config.save(&self.paths.config_file) {
@@ -297,6 +300,10 @@ impl ChrustApp {
         }
         if outcome.open_file {
             open_in_os(&self.paths.config_file);
+        }
+        if outcome.unload_tabs {
+            self.browser
+                .execute(Command::UnloadBackgroundTabs, Instant::now());
         }
         if outcome.close {
             vec![Action::CloseSettings]
@@ -438,7 +445,8 @@ impl ChrustApp {
                 actions.push(Action::Run(Command::Home));
             }
 
-            let menu_width = 64.0;
+            let usage = self.memory.latest();
+            let menu_width = if usage.is_some() { 64.0 + 76.0 } else { 64.0 };
             if !self.omnibox.editing {
                 self.omnibox.text = url;
             }
@@ -467,6 +475,18 @@ impl ChrustApp {
                 }
             }
 
+            if let Some(usage) = usage {
+                let hint = match usage.processes.saturating_sub(1) {
+                    0 => "Memory used by Chrust.".to_owned(),
+                    n => format!("Memory used by Chrust and its {n} Chromium processes."),
+                } + "\nClick to unload background tabs.";
+                let button = egui::Button::new(egui::RichText::new(usage.short()).small().weak())
+                    .frame(false)
+                    .min_size(egui::vec2(68.0, 0.0));
+                if ui.add(button).on_hover_text(hint).clicked() {
+                    actions.push(Action::Run(Command::UnloadBackgroundTabs));
+                }
+            }
             if ui.button("☰").on_hover_text(palette_hint).clicked() {
                 actions.push(Action::Run(Command::CommandPalette));
             }
@@ -698,6 +718,8 @@ fn start_engine(
                 remote_debugging_port: (config.engine.remote_debugging_port != 0)
                     .then_some(config.engine.remote_debugging_port),
                 locale: (!config.engine.locale.is_empty()).then(|| config.engine.locale.clone()),
+                renderer_process_limit: (config.memory.max_page_processes != 0)
+                    .then_some(config.memory.max_page_processes),
             };
             Ok(Box::new(chrust_engine_cef::CefEngine::start(
                 engine_config,

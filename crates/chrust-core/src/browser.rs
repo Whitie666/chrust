@@ -380,6 +380,13 @@ impl Browser {
                     TabLayout::Vertical => TabLayout::Horizontal,
                 };
             }
+            Command::UnloadBackgroundTabs => {
+                for index in 0..self.tabs.len() {
+                    if index != self.active && !self.tabs[index].pinned {
+                        self.unload(index);
+                    }
+                }
+            }
             Command::Quit => return Some(UiRequest::Quit),
         }
         None
@@ -463,16 +470,21 @@ impl Browser {
     /// Applies the tab lifecycle policy. Call about once a minute.
     pub fn tick(&mut self, now: Instant) {
         for index in 0..self.tabs.len() {
-            if index == self.active || !self.policy.should_discard(&self.tabs[index], now) {
-                continue;
+            if index != self.active && self.policy.should_discard(&self.tabs[index], now) {
+                self.unload(index);
             }
-            let tab = &mut self.tabs[index];
-            if let Some(view) = tab.view.take() {
-                tracing::info!(url = %tab.url, "unloading background tab to save memory");
-                tab.state = LifecycleState::Discarded;
-                tab.is_loading = false;
-                self.engine.close_view(view);
-            }
+        }
+    }
+
+    /// Closes a tab's page to free its memory. The tab stays, and its page
+    /// loads again when the tab is selected.
+    fn unload(&mut self, index: usize) {
+        let tab = &mut self.tabs[index];
+        if let Some(view) = tab.view.take() {
+            tracing::info!(url = %tab.url, "unloading background tab to save memory");
+            tab.state = LifecycleState::Discarded;
+            tab.is_loading = false;
+            self.engine.close_view(view);
         }
     }
 

@@ -7,6 +7,8 @@ use chrust_core::config::{Config, TabLayout, Theme};
 use chrust_core::{Browser, Command};
 use eframe::egui;
 
+use crate::memory_meter::Usage;
+
 /// Search engines offered in the menu: name and URL template.
 const SEARCH_ENGINES: &[(&str, &str)] = &[
     ("Google", "https://www.google.com/search?q={query}"),
@@ -28,6 +30,7 @@ pub struct Outcome {
     pub changed: bool,
     pub close: bool,
     pub open_file: bool,
+    pub unload_tabs: bool,
 }
 
 impl SettingsPage {
@@ -37,7 +40,13 @@ impl SettingsPage {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, browser: &Browser, config_path: &str) -> Outcome {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        browser: &Browser,
+        config_path: &str,
+        usage: Option<Usage>,
+    ) -> Outcome {
         let mut out = Outcome::default();
         let c = &mut self.draft;
 
@@ -117,6 +126,44 @@ impl SettingsPage {
                         });
 
                         section(ui, "Memory", |ui| {
+                            ui.horizontal(|ui| {
+                                match usage {
+                                    Some(u) if u.processes == 1 => {
+                                        ui.label(format!("Chrust is using {}.", u.short()))
+                                    }
+                                    Some(u) => ui.label(format!(
+                                        "Chrust is using {} across {} processes.",
+                                        u.short(),
+                                        u.processes
+                                    )),
+                                    None => ui.label("Measuring memory use…"),
+                                };
+                                if ui.button("Unload background tabs").clicked() {
+                                    out.unload_tabs = true;
+                                }
+                            });
+                            ui.add_space(4.0);
+                            let limit = &mut c.memory.max_page_processes;
+                            ui.horizontal(|ui| {
+                                ui.label("Most page processes");
+                                out.changed |= ui
+                                    .add(
+                                        egui::DragValue::new(limit)
+                                            .range(0..=64)
+                                            .custom_formatter(|n, _| {
+                                                if n == 0.0 { "Automatic".into() } else { format!("{n:.0}") }
+                                            }),
+                                    )
+                                    .changed();
+                            });
+                            ui.weak(if *limit == 0 {
+                                "Automatic: Chromium decides, usually one process per site.".to_owned()
+                            } else {
+                                format!(
+                                    "Up to {limit} page processes; more tabs then share one. Lower saves memory, but one busy page can slow its neighbours. Applies after a restart."
+                                )
+                            });
+                            ui.add_space(4.0);
                             let mins = &mut c.memory.discard_background_after_mins;
                             ui.horizontal(|ui| {
                                 ui.label("Unload background tabs after");

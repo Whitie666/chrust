@@ -14,9 +14,34 @@ const ERR_ABORTED: i32 = -3;
 wrap_app! {
     pub(crate) struct ChrustApp {
         shared: Arc<Shared>,
+        switches: Arc<Vec<(String, Option<String>)>>,
     }
 
     impl App {
+        fn on_before_command_line_processing(
+            &self,
+            process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            // Only the browser process: Chromium passes the switches that
+            // matter on to the processes it starts.
+            let is_browser = process_type.is_none_or(|t| t.to_string().is_empty());
+            let Some(command_line) = command_line.filter(|_| is_browser) else {
+                return;
+            };
+            for (name, value) in self.switches.iter() {
+                let name = CefString::from(name.as_str());
+                if command_line.has_switch(Some(&name)) != 0 {
+                    continue; // a switch given by hand wins
+                }
+                match value {
+                    Some(value) => command_line
+                        .append_switch_with_value(Some(&name), Some(&CefString::from(value.as_str()))),
+                    None => command_line.append_switch(Some(&name)),
+                }
+            }
+        }
+
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(ChrustBrowserProcessHandler::new(self.shared.clone()))
         }

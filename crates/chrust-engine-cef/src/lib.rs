@@ -198,13 +198,38 @@ pub fn run_subprocess() -> Option<i32> {
     load_library();
     let args = args::Args::new();
     let shared = Shared::new(Arc::new(|| {}));
-    let mut app = handlers::ChrustApp::new(shared);
+    let mut app = handlers::ChrustApp::new(shared, Arc::new(Vec::new()));
     let code = execute_process(
         Some(args.as_main_args()),
         Some(&mut app),
         std::ptr::null_mut(),
     );
     (code >= 0).then_some(code)
+}
+
+/// Chromium switches that cut memory use. Each one trades a little speed or
+/// isolation for memory; see docs/architecture.md.
+fn switches(config: &EngineConfig) -> Vec<(String, Option<String>)> {
+    let mut list = vec![
+        // Tabs on the same site share one page process instead of one each.
+        ("process-per-site".to_owned(), None),
+        // No spare page process kept warm for the next tab.
+        (
+            "disable-features".to_owned(),
+            Some("SpareRendererForSitePerProcess".to_owned()),
+        ),
+        // No field trials, component updates or other background downloads,
+        // which Chrome would use but an embedded Chromium doesn't need.
+        ("disable-background-networking".to_owned(), None),
+        ("disable-component-update".to_owned(), None),
+    ];
+    if let Some(limit) = config.renderer_process_limit {
+        list.push((
+            "renderer-process-limit".to_owned(),
+            Some(limit.max(1).to_string()),
+        ));
+    }
+    list
 }
 
 /// The Chromium engine.
@@ -230,7 +255,7 @@ impl CefEngine {
     /// Starts Chromium. Call [`run_subprocess`] earlier in `main`.
     pub fn start(config: EngineConfig) -> Result<Self, EngineError> {
         let shared = Shared::new(config.waker.clone());
-        let mut app = handlers::ChrustApp::new(shared.clone());
+        let mut app = handlers::ChrustApp::new(shared.clone(), Arc::new(switches(&config)));
 
         std::fs::create_dir_all(&config.profile_dir)
             .map_err(|e| EngineError::Startup(format!("cannot create profile folder: {e}")))?;
