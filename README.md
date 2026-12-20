@@ -52,7 +52,7 @@ cargo run --no-default-features -- --engine stub
 Double-click a tab to pin it. Middle-click closes it.
 
 Settings (⚙ in the toolbar) covers start-up pages, search engine, theme, tab
-layout, memory saving and more. Every setting lives in `chrust.toml` (on Windows,
+layout, memory saving, the page engine and more. Every setting lives in `chrust.toml` (on Windows,
 `%APPDATA%\Chrust\config\chrust.toml`). It is created with comments on first
 run, and changes apply as soon as you save, including new key bindings:
 
@@ -72,6 +72,8 @@ layout = "vertical"
 | `crates/chrust-core` | Engine-independent browser logic: tabs, commands, keymap, omnibox, config, sessions, tab lifecycle |
 | `crates/chrust-engine` | The `Engine` trait every page engine implements |
 | `crates/chrust-engine-cef` | Chromium through CEF; the only crate allowed `unsafe` |
+| `crates/chrust-engine-servo` | Servo, the Rust web engine (experimental, `--features servo`) |
+| `crates/chrust-native-view` | Native page windows with their own input, for Servo |
 | `crates/chrust-engine-stub` | A fake engine for tests and for running without Chromium |
 
 Design notes: [docs/architecture.md](docs/architecture.md).

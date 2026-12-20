@@ -50,14 +50,26 @@ for most shell work.
 ```sh
 cargo fmt --all --check
 # Type-check everything, including the Chromium engine, without downloading CEF:
-cargo clippy --workspace --all-targets --features chrust-engine-cef/dox
-cargo test --workspace --exclude chrust-engine-cef --no-default-features
+cargo clippy --workspace --exclude chrust-engine-servo --all-targets --features chrust-engine-cef/dox
+cargo test --workspace --exclude chrust-engine-cef --exclude chrust-engine-servo --no-default-features
 ```
+
+## With the experimental Servo engine
+
+```sh
+cargo build --release -p chrust --features servo
+```
+
+The first build compiles Servo (about 1,000 crates) and downloads a
+prebuilt SpiderMonkey from github.com/servo/mozjs. On Windows it needs LLVM
+(`winget install LLVM.LLVM`) and `LIBCLANG_PATH` pointing at its `bin`
+folder. Pick Servo under Settings > Page engine, or run with
+`--engine servo`. Servo page views are Windows-only for now.
 
 ## Useful options
 
 ```text
-chrust [--engine chromium|stub] [--profile DIR] [URL]...
+chrust [--engine chromium|servo|stub] [--profile DIR] [URL]...
 ```
 
 - `--profile DIR` keeps settings, cookies and tabs in `DIR`, handy for testing

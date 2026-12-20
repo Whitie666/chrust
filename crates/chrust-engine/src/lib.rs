@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use keys::{Key, KeyChord};
+pub use keys::{Key, KeyChord, key_from_windows_vk};
 pub use raw_window_handle::{self, RawWindowHandle};
 
 /// Identifies one page view (one tab's content) inside an engine.

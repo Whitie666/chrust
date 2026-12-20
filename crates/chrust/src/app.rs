@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrust_core::config::{Config, ConfigWatcher, TabLayout, Theme};
+use chrust_core::config::{Config, ConfigWatcher, PageEngine, TabLayout, Theme};
 use chrust_core::session::Session;
 use chrust_core::{Browser, Command, UiRequest};
 use chrust_engine::raw_window_handle::HasWindowHandle;
@@ -87,7 +87,12 @@ impl ChrustApp {
     ) -> Result<Self, AppError> {
         let ctx = cc.egui_ctx.clone();
         let waker: Waker = Arc::new(move || ctx.request_repaint());
-        let engine = start_engine(args.engine, &paths, &config, waker)?;
+        let choice = args.engine.unwrap_or(match config.engine.page_engine {
+            PageEngine::Servo if cfg!(feature = "servo") => EngineChoice::Servo,
+            _ if cfg!(feature = "cef") => EngineChoice::Chromium,
+            _ => EngineChoice::Stub,
+        });
+        let engine = start_engine(choice, &paths, &config, waker)?;
         tracing::info!(engine = %engine.name(), "engine ready");
 
         let parent = cc
@@ -115,7 +120,7 @@ impl ChrustApp {
             applied_appearance: None,
             exit: Exit::Running,
             settings: None,
-            is_stub: args.engine == EngineChoice::Stub,
+            is_stub: choice == EngineChoice::Stub,
             memory: MemoryMeter::start(cc.egui_ctx.clone()),
         })
     }
@@ -699,6 +704,22 @@ impl eframe::App for ChrustApp {
     }
 }
 
+fn engine_config(paths: &Paths, config: &Config, waker: Waker) -> chrust_engine::EngineConfig {
+    chrust_engine::EngineConfig {
+        profile_dir: paths.engine_dir.clone(),
+        waker,
+        remote_debugging_port: (config.engine.remote_debugging_port != 0)
+            .then_some(config.engine.remote_debugging_port),
+        locale: (!config.engine.locale.is_empty()).then(|| config.engine.locale.clone()),
+        renderer_process_limit: match config.memory.max_page_processes {
+            0 if config.memory.low_memory_mode => Some(4),
+            0 => None,
+            n => Some(n),
+        },
+        low_memory: config.memory.low_memory_mode,
+    }
+}
+
 fn start_engine(
     choice: EngineChoice,
     paths: &Paths,
@@ -706,31 +727,22 @@ fn start_engine(
     waker: Waker,
 ) -> Result<Box<dyn Engine>, AppError> {
     match choice {
-        EngineChoice::Stub => {
-            let _ = (paths, config, waker);
-            Ok(Box::new(StubEngine::new()))
-        }
+        EngineChoice::Stub => Ok(Box::new(StubEngine::new())),
         #[cfg(feature = "cef")]
-        EngineChoice::Chromium => {
-            let engine_config = chrust_engine::EngineConfig {
-                profile_dir: paths.engine_dir.clone(),
-                waker,
-                remote_debugging_port: (config.engine.remote_debugging_port != 0)
-                    .then_some(config.engine.remote_debugging_port),
-                locale: (!config.engine.locale.is_empty()).then(|| config.engine.locale.clone()),
-                renderer_process_limit: match config.memory.max_page_processes {
-                    0 if config.memory.low_memory_mode => Some(4),
-                    0 => None,
-                    n => Some(n),
-                },
-                low_memory: config.memory.low_memory_mode,
-            };
-            Ok(Box::new(chrust_engine_cef::CefEngine::start(
-                engine_config,
-            )?))
-        }
+        EngineChoice::Chromium => Ok(Box::new(chrust_engine_cef::CefEngine::start(
+            engine_config(paths, config, waker),
+        )?)),
         #[cfg(not(feature = "cef"))]
-        EngineChoice::Chromium => Err("this build has no Chromium engine".into()),
+        EngineChoice::Chromium => {
+            let _ = engine_config(paths, config, waker);
+            Err("this build has no Chromium engine".into())
+        }
+        #[cfg(feature = "servo")]
+        EngineChoice::Servo => Ok(Box::new(chrust_engine_servo::ServoEngine::start(
+            engine_config(paths, config, waker),
+        )?)),
+        #[cfg(not(feature = "servo"))]
+        EngineChoice::Servo => Err("this build has no Servo engine".into()),
     }
 }
 

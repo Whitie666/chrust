@@ -3,7 +3,7 @@
 //! Every change applies at once and is saved to the same file power users
 //! edit by hand, so the two never disagree.
 
-use chrust_core::config::{Config, TabLayout, Theme};
+use chrust_core::config::{Config, PageEngine, TabLayout, Theme};
 use chrust_core::{Browser, Command};
 use eframe::egui;
 
@@ -218,6 +218,23 @@ impl SettingsPage {
                                 )
                             });
                         });
+
+                        if cfg!(feature = "servo") {
+                            section(ui, "Page engine", |ui| {
+                                ui.horizontal(|ui| {
+                                    let e = &mut c.engine.page_engine;
+                                    out.changed |= ui
+                                        .radio_value(e, PageEngine::Chromium, "Chromium")
+                                        .changed();
+                                    out.changed |= ui
+                                        .radio_value(e, PageEngine::Servo, "Servo (experimental)")
+                                        .changed();
+                                });
+                                ui.weak(
+                                    "Servo is a web engine written in Rust. It runs all pages in one process and uses far less memory, but many sites don't work yet, and it has no video, audio or extensions. Applies after a restart.",
+                                );
+                            });
+                        }
 
                         section(ui, "Developer", |ui| {
                             ui.horizontal(|ui| {

@@ -5,7 +5,9 @@ members = [
     "crates/chrust-core",
     "crates/chrust-engine",
     "crates/chrust-engine-cef",
+    "crates/chrust-engine-servo",
     "crates/chrust-engine-stub",
+    "crates/chrust-native-view",
 ]
 default-members = ["crates/chrust"]
 
@@ -21,7 +23,9 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 chrust-core = { path = "crates/chrust-core" }
 chrust-engine = { path = "crates/chrust-engine" }
 chrust-engine-cef = { path = "crates/chrust-engine-cef" }
+chrust-engine-servo = { path = "crates/chrust-engine-servo" }
 chrust-engine-stub = { path = "crates/chrust-engine-stub" }
+chrust-native-view = { path = "crates/chrust-native-view" }
 
 cef = { version = "=158.1.1", default-features = false }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "x11", "wayland"] }

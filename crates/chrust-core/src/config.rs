@@ -125,9 +125,21 @@ impl Default for Appearance {
     }
 }
 
+/// Which engine draws pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PageEngine {
+    #[default]
+    Chromium,
+    /// Experimental: much lighter, but many sites don't work yet.
+    Servo,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineSettings {
+    /// Applies after a restart. Builds without Servo always use Chromium.
+    pub page_engine: PageEngine,
     /// DevTools remote debugging port. 0 turns it off.
     pub remote_debugging_port: u16,
     /// Page language, such as `en-US`. Empty uses the system language.
@@ -249,6 +261,9 @@ theme = "system"
 ui_scale = 1.0
 
 [engine]
+# "chromium", or "servo" for the experimental Servo engine (builds that
+# include it). Applies after a restart.
+page_engine = "chromium"
 # DevTools remote debugging port (0 = off).
 remote_debugging_port = 0
 # Page language such as "en-US" (empty = system language).

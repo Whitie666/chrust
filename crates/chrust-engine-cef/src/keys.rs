@@ -31,23 +31,7 @@ pub(crate) fn chord_from_event(event: &KeyEvent) -> Option<KeyChord> {
 
 /// Maps a Windows virtual-key code (CEF uses these on every platform).
 pub(crate) fn key_from_windows_code(code: i32) -> Option<Key> {
-    let key = match code {
-        0x09 => Key::Tab,
-        0x0D => Key::Enter,
-        0x1B => Key::Escape,
-        0x21 => Key::PageUp,
-        0x22 => Key::PageDown,
-        0x23 => Key::End,
-        0x24 => Key::Home,
-        0x25 => Key::Left,
-        0x26 => Key::Up,
-        0x27 => Key::Right,
-        0x28 => Key::Down,
-        0x30..=0x39 | 0x41..=0x5A => Key::Char(char::from(u8::try_from(code).ok()?)),
-        0x70..=0x87 => Key::F(u8::try_from(code - 0x6F).ok()?),
-        _ => return None,
-    };
-    Some(key)
+    chrust_engine::key_from_windows_vk(code)
 }
 
 #[cfg(test)]

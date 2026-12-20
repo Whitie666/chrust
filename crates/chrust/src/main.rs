@@ -17,7 +17,9 @@ const USAGE: &str = "\
 Usage: chrust [OPTIONS] [URL]...
 
 Options:
-  --engine <chromium|stub>  Page engine to use (default: chromium)
+  --engine <chromium|servo|stub>
+                            Page engine to use (default: the one in Settings,
+                            normally chromium; servo is experimental)
   --profile <DIR>           Use this folder for settings, cookies and tabs
   -h, --help                Show this help
   -V, --version             Show the version
@@ -26,23 +28,21 @@ Options:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineChoice {
     Chromium,
+    Servo,
     Stub,
 }
 
 #[derive(Debug)]
 pub struct Args {
-    pub engine: EngineChoice,
+    /// `None` uses the engine chosen in Settings.
+    pub engine: Option<EngineChoice>,
     pub profile: Option<std::path::PathBuf>,
     pub urls: Vec<String>,
 }
 
 fn parse_args(raw: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut args = Args {
-        engine: if cfg!(feature = "cef") {
-            EngineChoice::Chromium
-        } else {
-            EngineChoice::Stub
-        },
+        engine: None,
         profile: None,
         urls: Vec::new(),
     };
@@ -59,8 +59,9 @@ fn parse_args(raw: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             }
             "--engine" => {
                 args.engine = match raw.next().as_deref() {
-                    Some("chromium" | "cef") => EngineChoice::Chromium,
-                    Some("stub") => EngineChoice::Stub,
+                    Some("chromium" | "cef") => Some(EngineChoice::Chromium),
+                    Some("servo") => Some(EngineChoice::Servo),
+                    Some("stub") => Some(EngineChoice::Stub),
                     other => return Err(format!("unknown engine {other:?}")),
                 };
             }
@@ -74,13 +75,15 @@ fn parse_args(raw: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             _ => args.urls.push(arg),
         }
     }
-    if args.engine == EngineChoice::Chromium && !cfg!(feature = "cef") {
+    if args.engine == Some(EngineChoice::Chromium) && !cfg!(feature = "cef") {
         return Err("this build has no Chromium engine; rebuild with --features cef".into());
+    }
+    if args.engine == Some(EngineChoice::Servo) && !cfg!(feature = "servo") {
+        return Err("this build has no Servo engine; rebuild with --features servo".into());
     }
     Ok(Some(args))
 }
 
-/// The window and taskbar icon: 128 x 128 RGBA, from assets/icon.
 /// GPU settings for the shell's own toolbar and tabs, which need very little:
 /// the integrated GPU instead of waking a discrete one, one graphics API
 /// instead of loading every driver the system has, and one frame in flight.
@@ -103,6 +106,7 @@ fn lean_wgpu() -> eframe::egui_wgpu::WgpuConfiguration {
     config
 }
 
+/// The window and taskbar icon: 128 x 128 RGBA, from assets/icon.
 fn app_icon() -> eframe::egui::IconData {
     const SIZE: u32 = 128;
     let rgba = include_bytes!("../../../assets/icon/chrust-128.rgba").to_vec();
@@ -215,7 +219,7 @@ mod tests {
         ])
         .unwrap()
         .unwrap();
-        assert_eq!(a.engine, EngineChoice::Stub);
+        assert_eq!(a.engine, Some(EngineChoice::Stub));
         assert_eq!(a.urls, vec!["example.com"]);
     }
 

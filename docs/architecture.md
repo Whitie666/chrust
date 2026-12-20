@@ -56,6 +56,23 @@
 - `unsafe` code is limited to `chrust-engine-cef/src/native.rs`: moving,
   showing, hiding and destroying page windows.
 
+## Servo (experimental)
+
+Builds with `--features servo` can draw pages with Servo instead
+(Settings > Page engine, or `--engine servo`). Servo runs every page in the
+browser process, so there are no per-tab processes at all; many sites don't
+work yet, and this build has no video, audio or extensions.
+
+Each Servo page is a native child window (`chrust-native-view`) with its own
+OpenGL context (`WindowRenderingContext`). Unlike Chromium, Servo doesn't
+read the OS's input itself: the child window's procedure queues mouse,
+wheel and keyboard messages, and `ServoEngine::pump` turns them into Servo
+input events, checking key presses against the shell's shortcuts first.
+`target=_blank` links and `window.open` open in a hidden popup just long
+enough to learn the URL, which then opens as a normal tab.
+
+Windows only for now; the native-view crate returns an error elsewhere.
+
 ## Tab lifecycle
 
 Four states: Active (selected), Background (hidden, running), Frozen

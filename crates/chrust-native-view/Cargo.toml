@@ -1,0 +1,21 @@
+[package]
+name = "chrust-native-view"
+description = "Native child windows that an engine draws into, with their mouse and keyboard input"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+chrust-engine.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_HiDpi"] }
+
+# Window procedures and handle borrowing need `unsafe`; it stays in this crate.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

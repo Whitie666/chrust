@@ -14,11 +14,15 @@ default = ["cef"]
 cef = ["dep:chrust-engine-cef"]
 # Type-check the Chromium engine without downloading CEF (CI, docs).
 cef-dox = ["cef", "chrust-engine-cef/dox"]
+# The experimental Servo engine, selectable in Settings. Adds a long first
+# build (Servo is large) and about 100 MB to the program.
+servo = ["dep:chrust-engine-servo"]
 
 [dependencies]
 chrust-core.workspace = true
 chrust-engine.workspace = true
 chrust-engine-cef = { workspace = true, optional = true }
+chrust-engine-servo = { workspace = true, optional = true }
 chrust-engine-stub.workspace = true
 directories.workspace = true
 eframe.workspace = true
